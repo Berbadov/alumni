@@ -8,8 +8,8 @@ use crate::AppState;
 use crate::auth_middleware::{AuthenticatedUser, SESSION_COOKIE_NAME, extract_session_token};
 use crate::error::ApiError;
 use crate::models::{
-    AuthSession, ForgotPasswordRequest, LoginRequest, RegisterUser, UpdateOwnProfileRequest, User,
-    clean_email, validate_email,
+    AuthSession, ForgotPasswordRequest, LoginRequest, RegisterUser, ResetPasswordRequest,
+    UpdateOwnProfileRequest, User, clean_email, validate_email, validate_password,
 };
 
 const SESSION_MAX_AGE_SECS: i64 = 7 * 24 * 60 * 60;
@@ -55,8 +55,8 @@ pub async fn register(
     Ok(HttpResponse::Created().json(user))
 }
 
-/// Requests a password reset mail. Answers `204` for every email address so
-/// callers cannot learn which accounts exist.
+/// Requests a password reset mail with a single-use link. Answers `204` for
+/// every email address so callers cannot learn which accounts exist.
 #[utoipa::path(
     post,
     path = "/api/v1/auth/forgot-password",
@@ -72,10 +72,14 @@ pub async fn forgot_password(
         && let Ok(Some(user)) = state.users.find_by_email(&clean_email(&body.email)).await
         && user.is_active
     {
+        let token = state.password_resets.create(user.id).await?;
         let text = format!(
             "Hello {name},\n\nA password reset was requested for your account. \
-             Contact the administration to reset your password.\n",
+             Open this link within one hour to choose a new password:\n\n\
+             {base}/reset-password?token={token}\n\n\
+             If you did not request it, you can ignore this message.\n",
             name = user.full_name,
+            base = state.app_base_url,
         );
         if let Err(err) = state
             .mail
@@ -85,6 +89,33 @@ pub async fn forgot_password(
             log::warn!("password reset mail failed: {err}");
         }
     }
+    Ok(HttpResponse::NoContent().finish())
+}
+
+/// Sets a new password from a single-use reset token and revokes the user's
+/// sessions.
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/reset-password",
+    tag = "ApiAuthController",
+    request_body = ResetPasswordRequest,
+    responses(
+        (status = 204, description = "Password changed and sessions revoked"),
+        (status = 400, description = "Invalid or expired token, or invalid password"),
+    ),
+)]
+pub async fn reset_password(
+    state: web::Data<AppState>,
+    body: web::Json<ResetPasswordRequest>,
+) -> Result<HttpResponse, ApiError> {
+    validate_password(&body.new_password)?;
+    let user_id = state.password_resets.consume(&body.token).await?;
+    state
+        .users
+        .set_password(user_id, &body.new_password)
+        .await?;
+    state.password_resets.delete_for_user(user_id).await?;
+    state.sessions.revoke_for_user(user_id).await?;
     Ok(HttpResponse::NoContent().finish())
 }
 

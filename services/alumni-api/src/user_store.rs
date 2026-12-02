@@ -415,6 +415,26 @@ impl UserStore {
         Ok(user)
     }
 
+    /// Replaces a user's password hash without a current password, for the
+    /// token-based reset flow.
+    pub async fn set_password(&self, user_id: u64, new_password: &str) -> Result<(), ModelError> {
+        validate_password(new_password)?;
+        let hash = hash_password(new_password)?;
+        let key = i64::try_from(user_id).map_err(ModelError::internal)?;
+        let result = self
+            .users
+            .update_one(
+                doc! { "_id": key },
+                doc! { "$set": { "password_hash": hash, "updated_at": DateTime::now() } },
+            )
+            .await
+            .map_err(ModelError::internal)?;
+        if result.matched_count == 0 {
+            return Err(ModelError::NotFound);
+        }
+        Ok(())
+    }
+
     /// Updates the signed-in user's own profile fields and optionally changes
     /// their password after checking `current_password`.
     pub async fn update_own_profile(

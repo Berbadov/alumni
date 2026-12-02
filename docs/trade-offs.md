@@ -2,6 +2,17 @@
 
 Decisions and compromises, with rationale.
 
+## Job market: Jobicy free API vs LinkedIn company search
+The `/jobs` page needs remote jobs from outside our own posting store. LinkedIn's
+company search would cover more of the market, but its API needs Marketing
+Developer Platform approval, which is still blocked, so it cannot ship. Jobicy
+(<https://jobicy.com/api>) is keyless, needs no account, and is searchable by
+tag, which matches the `q` parameter directly. Cost: we depend on a
+third-party's uptime and rate limits (a Jobicy outage is a 502, not stale
+data), the salary field is whatever Jobicy sends for that posting, and Jobicy
+requires visible attribution plus apply buttons that link to the original job
+URL. Attribution lives on the frontend, so the backend only supplies `url`.
+
 ## Mail: demo sender default instead of a hard requirement
 `MAILTRAP_FROM_EMAIL` defaults to `no-reply@demomailtrap.co`, so an API key
 alone configures the provider. Mailtrap limits that demo domain to the
@@ -12,14 +23,23 @@ shown inline, not an opaque 503. The project now sets
 `MAILTRAP_FROM_EMAIL=no-reply@kriko.cc` from the verified domain, keeping the
 demo only as the code fallback.
 
-## Auth mail: best-effort sends, no token-based reset
-Registration sends a welcome mail and `POST /api/v1/auth/forgot-password`
-sends a reset notice, both through `MailService`. Mail failures are logged and
-never fail the request: a mail outage must not block sign-up, and a provider
-error must not expose account data. Forgot-password always answers 204 so the
-endpoint does not reveal whether an account exists; the notice asks the person
-to contact the administration. A real reset needs a stored single-use token,
-expiry, and a set-password endpoint — backlog work, not guessed at now.
+## Auth mail: best-effort sends, hashed single-use reset tokens
+Registration sends a welcome mail and `POST /api/v1/auth/forgot-password` sends
+a reset link, both through `MailService`. Mail failures are logged and never
+fail the request: a mail outage must not block sign-up, and a provider error
+must not expose account data. Forgot-password always answers 204 so the
+endpoint does not reveal whether an account exists.
+
+The reset link carries a 32-byte random token, hex-encoded; the database keeps
+only its SHA-256 hash as `_id` in `password_resets`, so a database leak does not
+yield usable links. Tokens expire after 1 hour (TTL index on `expires_at`) and
+`POST /api/v1/auth/reset-password` claims one with `find_one_and_delete`, which
+makes it single-use even under concurrent requests. A successful reset also
+deletes the user's remaining tokens and revokes all sessions, so a reset ends
+every signed-in device. Cost: reset links live in mailboxes for an hour and a
+forgotten password needs the mail provider; a provider outage means the person
+must retry later, which the always-204 answer hides. The link base comes from
+`APP_BASE_URL` (default `http://localhost`).
 
 ## Mail: provider inside alumni-api vs notifications microservice
 Chose the provider/service layers inside `alumni-api` for now. The

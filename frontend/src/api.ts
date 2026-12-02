@@ -5,10 +5,12 @@ import type {
   AnnouncementInput,
   AuthSession,
   ForgotPasswordInput,
+  JobMarketResponse,
   JobPosting,
   JobPostingInput,
   LoginInput,
   RegisterInput,
+  ResetPasswordInput,
   SendMailInput,
   SendMailResult,
   UpdateOwnProfileInput,
@@ -66,6 +68,10 @@ export function requestPasswordReset(
   input: ForgotPasswordInput,
 ): Promise<void> {
   return request('/api/v1/auth/forgot-password', json('POST', input))
+}
+
+export function resetPassword(input: ResetPasswordInput): Promise<void> {
+  return request('/api/v1/auth/reset-password', json('POST', input))
 }
 
 export async function fetchCurrentUser(): Promise<User | null> {
@@ -164,4 +170,10 @@ export function setJobPostingActive(
 
 export function deleteJobPosting(id: number): Promise<void> {
   return request(`/api/v1/job-postings/${id}`, { method: 'DELETE' })
+}
+
+export function fetchJobMarket(query: string): Promise<JobMarketResponse> {
+  return request(
+    `/api/v1/job-market?q=${encodeURIComponent(query)}&count=12`,
+  )
 }

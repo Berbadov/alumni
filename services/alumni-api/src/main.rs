@@ -10,6 +10,7 @@ mod handlers;
 mod job_posting_store;
 mod middleware;
 mod models;
+mod password_reset_store;
 mod providers;
 mod routes;
 mod services;
@@ -24,7 +25,8 @@ use std::time::Duration;
 use actix_web::{App, HttpServer, middleware::Logger, web};
 use controllers::{
     announcement_controller, api_admin_controller, api_alumni_controller,
-    api_announcement_controller, api_auth_controller, api_job_posting_controller,
+    api_announcement_controller, api_auth_controller, api_job_market_controller,
+    api_job_posting_controller,
 };
 use mongodb::bson::doc;
 use mongodb::options::ClientOptions;
@@ -55,12 +57,14 @@ use verification::VerificationPolicy;
         (name = "AnnouncementController", description = "HTML pages under /announcements: list, create, show, edit, update, delete"),
         (name = "ApiAnnouncementController", description = "JSON announcement CRUD under /api/v1/announcements (alias: /api/announcements)"),
         (name = "ApiJobPostingController", description = "JSON job posting CRUD under /api/v1/job-postings"),
+        (name = "ApiJobMarketController", description = "Keyless remote job market search (Jobicy) under /api/v1/job-market"),
     ),
     paths(
         handlers::health,
         api_auth_controller::register,
         api_auth_controller::login,
         api_auth_controller::forgot_password,
+        api_auth_controller::reset_password,
         api_auth_controller::logout,
         api_auth_controller::me,
         api_auth_controller::update_me,
@@ -93,12 +97,14 @@ use verification::VerificationPolicy;
         api_job_posting_controller::replace,
         api_job_posting_controller::update,
         api_job_posting_controller::delete,
+        api_job_market_controller::search,
     ),
     components(schemas(
         models::User,
         models::RegisterUser,
         models::LoginRequest,
         models::ForgotPasswordRequest,
+        models::ResetPasswordRequest,
         models::AuthSession,
         models::UpdateOwnProfileRequest,
         models::VerifyUserRequest,
@@ -116,6 +122,9 @@ use verification::VerificationPolicy;
         models::UpdateJobPosting,
         models::SendMailRequest,
         models::SendMailResponse,
+        models::JobMarketQuery,
+        models::MarketJob,
+        models::JobMarketResponse,
         handlers::Health
     ))
 )]
@@ -128,7 +137,10 @@ pub struct AppState {
     pub job_postings: JobPostingStore,
     pub users: UserStore,
     pub sessions: SessionStore,
+    pub password_resets: password_reset_store::PasswordResetStore,
     pub mail: services::MailService,
+    pub job_market: services::job_market::JobMarketService,
+    pub app_base_url: String,
 }
 
 fn io_error(err: impl std::fmt::Display) -> std::io::Error {
@@ -188,6 +200,19 @@ async fn main() -> std::io::Result<()> {
         .create_index(IndexModel::builder().keys(doc! { "roles": 1 }).build())
         .await
         .map_err(io_error)?;
+    db.collection::<mongodb::bson::Document>("password_resets")
+        .create_index(
+            IndexModel::builder()
+                .keys(doc! { "expires_at": 1 })
+                .options(
+                    mongodb::options::IndexOptions::builder()
+                        .expire_after(Duration::from_secs(0))
+                        .build(),
+                )
+                .build(),
+        )
+        .await
+        .map_err(io_error)?;
     db.collection::<mongodb::bson::Document>("sessions")
         .create_index(IndexModel::builder().keys(doc! { "user_id": 1 }).build())
         .await
@@ -229,13 +254,19 @@ async fn main() -> std::io::Result<()> {
         }
     );
 
+    let job_market = services::job_market::JobMarketService::from_env();
+    log::info!("job market provider: jobicy");
+
     let state = web::Data::new(AppState {
         alumni: AlumniStore::new(&db),
         announcements: AnnouncementStore::new(&db),
         job_postings: JobPostingStore::new(&db),
         users,
         sessions: SessionStore::new(&db),
+        password_resets: password_reset_store::PasswordResetStore::new(&db),
         mail,
+        job_market,
+        app_base_url: cfg.app_base_url.clone(),
     });
 
     let error_log = PathBuf::from(&cfg.error_log);

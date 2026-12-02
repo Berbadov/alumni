@@ -2,7 +2,7 @@ use actix_web::{HttpResponse, ResponseError, http::StatusCode};
 use thiserror::Error;
 
 use crate::models::ModelError;
-use crate::providers::EmailError;
+use crate::providers::{EmailError, JobMarketError};
 
 #[derive(Debug, Error)]
 pub enum ApiError {
@@ -41,6 +41,15 @@ impl From<EmailError> for ApiError {
             EmailError::Invalid(msg) => Self::BadRequest(msg),
             EmailError::NotConfigured(msg) => Self::ServiceUnavailable(msg),
             EmailError::Send(msg) => Self::BadGateway(msg),
+        }
+    }
+}
+
+impl From<JobMarketError> for ApiError {
+    fn from(err: JobMarketError) -> Self {
+        match err {
+            JobMarketError::Invalid(msg) => Self::BadRequest(msg),
+            JobMarketError::Upstream(msg) => Self::BadGateway(msg),
         }
     }
 }

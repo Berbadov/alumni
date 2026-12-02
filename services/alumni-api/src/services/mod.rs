@@ -2,6 +2,8 @@
 //! and selects the provider. Controllers call the service; the service calls
 //! providers only through the [`EmailProvider`] trait.
 
+pub mod job_market;
+
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
@@ -131,6 +133,7 @@ mod tests {
             mailtrap_from_email: from.unwrap_or("no-reply@demomailtrap.co").to_owned(),
             mailtrap_from_name: "Alumni Office".to_owned(),
             mailtrap_sandbox_id: None,
+            app_base_url: "http://localhost".to_owned(),
         }
     }
 

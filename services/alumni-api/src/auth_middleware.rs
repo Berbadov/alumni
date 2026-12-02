@@ -68,6 +68,7 @@ pub fn is_protected_path(path: &str) -> bool {
         || path.starts_with("/api/announcements/")
         || path == "/api/v1/job-postings"
         || path.starts_with("/api/v1/job-postings/")
+        || path == "/api/v1/job-market"
         || path == "/announcements"
         || path.starts_with("/announcements/")
 }
@@ -167,6 +168,7 @@ mod tests {
         assert!(is_protected_path("/api/v1/announcements"));
         assert!(is_protected_path("/api/announcements/1"));
         assert!(is_protected_path("/api/v1/job-postings"));
+        assert!(is_protected_path("/api/v1/job-market"));
         assert!(is_protected_path("/announcements/1/edit"));
 
         assert!(!is_protected_path("/api/health"));

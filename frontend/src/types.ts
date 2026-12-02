@@ -75,6 +75,11 @@ export interface ForgotPasswordInput {
   email: string
 }
 
+export interface ResetPasswordInput {
+  token: string
+  new_password: string
+}
+
 export interface AuthSession {
   user: User
   expires_at: string
@@ -135,4 +140,21 @@ export interface JobPostingInput {
   apply_url: string
   author_id: number
   is_active: boolean
+}
+
+export interface MarketJob {
+  id: string
+  title: string
+  company: string
+  location: string
+  level: string
+  job_type: string
+  salary: string | null
+  url: string
+  published_at: string
+}
+
+export interface JobMarketResponse {
+  source: string
+  jobs: MarketJob[]
 }

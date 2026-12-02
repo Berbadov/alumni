@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import {
   deleteJobPosting,
   fetchAlumni,
+  fetchJobMarket,
   fetchJobPostings,
   setJobPostingActive,
 } from '@/api'
 import { useAuth } from '@/auth'
 import { JobPostingForm } from '@/components/JobPostingForm'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   Table,
   TableBody,
@@ -18,7 +20,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { canModifyJobPosting, canPostJobs } from '@/navigation'
-import type { Alumni, JobPosting } from '@/types'
+import type { Alumni, JobPosting, MarketJob } from '@/types'
 
 type Filter = 'all' | 'active' | 'inactive'
 
@@ -46,6 +48,10 @@ export function Jobs() {
   const [alumniError, setAlumniError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  const [marketQuery, setMarketQuery] = useState('')
+  const [marketJobs, setMarketJobs] = useState<MarketJob[] | null>(null)
+  const [marketLoading, setMarketLoading] = useState(false)
+  const [marketError, setMarketError] = useState<string | null>(null)
 
   const allowCreate = canPostJobs(user)
 
@@ -158,6 +164,26 @@ export function Jobs() {
       setListError(message(e))
     } finally {
       setBusyId(null)
+    }
+  }
+
+  async function handleMarketSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const query = marketQuery.trim()
+    if (query.length < 2) {
+      setMarketError('Type at least two characters, then search.')
+      return
+    }
+    setMarketLoading(true)
+    setMarketError(null)
+    try {
+      const response = await fetchJobMarket(query)
+      setMarketJobs(response.jobs)
+    } catch (e: unknown) {
+      setMarketJobs(null)
+      setMarketError(message(e))
+    } finally {
+      setMarketLoading(false)
     }
   }
 
@@ -385,6 +411,107 @@ export function Jobs() {
             </Table>
           </section>
         )}
+
+        <section
+          aria-labelledby="market-heading"
+          className="rounded-plate border border-line bg-white"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-line px-5 py-4">
+            <p className="type-label text-ink-muted">06 / MARKET</p>
+            <a
+              href="https://jobicy.com"
+              target="_blank"
+              rel="noreferrer"
+              className="type-label text-ink-muted underline underline-offset-4 hover:text-ink"
+            >
+              Remote jobs by Jobicy
+            </a>
+          </div>
+
+          <div className="px-5 py-6 md:px-6 md:py-8">
+            <h2 id="market-heading" className="type-h3 text-ink">
+              Remote <em className="font-normal italic text-mulberry">openings</em>.
+            </h2>
+            <p className="type-ui mt-3 max-w-[56ch] text-ink-muted">
+              Search live roles from Jobicy. These are external listings, not
+              alumni postings.
+            </p>
+
+            <form
+              className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-end"
+              onSubmit={handleMarketSearch}
+            >
+              <div className="w-full space-y-2 sm:max-w-sm">
+                <label
+                  htmlFor="market-query"
+                  className="type-label block text-ink-muted"
+                >
+                  Search openings
+                </label>
+                <Input
+                  id="market-query"
+                  placeholder="e.g. rust, design, marketing"
+                  value={marketQuery}
+                  onChange={(e) => setMarketQuery(e.target.value)}
+                />
+              </div>
+              <Button type="submit" disabled={marketLoading}>
+                {marketLoading ? 'Searching…' : 'Search jobs'}
+              </Button>
+            </form>
+
+            {marketLoading ? (
+              <div className="mt-6 rounded-plate border border-line bg-white px-5 py-4">
+                <p className="type-ui text-ink-muted">Searching…</p>
+              </div>
+            ) : marketError ? (
+              <div
+                role="alert"
+                className="mt-6 flex flex-wrap items-baseline gap-x-3 gap-y-1"
+              >
+                <span className="type-label text-destructive">Error</span>
+                <span className="type-ui text-destructive">{marketError}</span>
+              </div>
+            ) : marketJobs === null ? null : marketJobs.length === 0 ? (
+              <div className="mt-6 rounded-plate border border-dotted border-line-strong px-6 py-12 text-center">
+                <p className="type-label text-ink-muted">NO MATCHES</p>
+                <p className="type-ui mt-4 text-ink-muted">
+                  No remote jobs match this search.
+                </p>
+              </div>
+            ) : (
+              <ul className="mt-6 divide-y divide-line rounded-plate border border-line">
+                {marketJobs.map((job) => {
+                  const meta = [job.level, job.job_type, job.salary].filter(
+                    (part) => Boolean(part),
+                  )
+                  return (
+                    <li key={job.id}>
+                      <a
+                        href={job.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block px-5 py-4 transition-colors hover:bg-blush/40"
+                      >
+                        <span className="type-ui font-medium text-ink">
+                          {job.title}
+                        </span>
+                        <span className="type-ui mt-1 block text-ink-muted">
+                          {[job.company, job.location].filter(Boolean).join(' · ')}
+                        </span>
+                        {meta.length > 0 ? (
+                          <span className="type-data mt-2 block text-ink-muted">
+                            {meta.join(' / ')}
+                          </span>
+                        ) : null}
+                      </a>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+        </section>
       </div>
     </div>
   )

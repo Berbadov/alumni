@@ -3,6 +3,7 @@ pub mod api_admin;
 pub mod api_alumni;
 pub mod api_announcement;
 pub mod api_auth;
+pub mod api_job_market;
 pub mod api_job_posting;
 
 use actix_web::web;
@@ -13,6 +14,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
         .configure(api_auth::configure)
         .configure(announcement::configure)
         .configure(api_announcement::configure)
+        .configure(api_job_market::configure)
         .configure(api_job_posting::configure);
 }
 
@@ -39,8 +41,9 @@ mod tests {
     use crate::models::{
         Alumni, Announcement, AuthSession, JobPosting, Role, User, VerificationStatus,
     };
-    use crate::providers::{FakeMailProvider, UnconfiguredProvider};
+    use crate::providers::{FakeJobMarketProvider, FakeMailProvider, UnconfiguredProvider};
     use crate::services::MailService;
+    use crate::services::job_market::JobMarketService;
     use crate::session_store::SessionStore;
     use crate::user_store::UserStore;
 
@@ -124,7 +127,10 @@ mod tests {
                 job_postings: JobPostingStore::new(&db),
                 users: UserStore::new(&db),
                 sessions: SessionStore::new(&db),
+                password_resets: crate::password_reset_store::PasswordResetStore::new(&db),
                 mail,
+                job_market: JobMarketService::new(std::sync::Arc::new(FakeJobMarketProvider)),
+                app_base_url: "http://localhost".to_owned(),
             },
             name,
         )
@@ -890,6 +896,47 @@ mod tests {
         )
         .await;
         assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+
+        cleanup(&db).await;
+    }
+
+    #[actix_web::test]
+    async fn job_market_search_returns_jobs_and_is_member_only() {
+        let (app, db) = test_app!();
+        let (_, alumni) = session_for(&db, "alum@example.com", Role::Alumni).await;
+
+        let resp = test::call_service(
+            &app,
+            TestRequest::get()
+                .uri("/api/v1/job-market?q=rust")
+                .cookie(alumni.clone())
+                .to_request(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(body["source"], "jobicy");
+        assert_eq!(body["jobs"][0]["title"], "Rust Engineer");
+        assert_eq!(body["jobs"][0]["company"], "Kotko");
+
+        let resp = test::call_service(
+            &app,
+            TestRequest::get()
+                .uri("/api/v1/job-market?q=rust")
+                .to_request(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+        let resp = test::call_service(
+            &app,
+            TestRequest::get()
+                .uri("/api/v1/job-market?q=a")
+                .cookie(alumni)
+                .to_request(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 
         cleanup(&db).await;
     }
@@ -1673,7 +1720,208 @@ mod tests {
             assert_eq!(sent.len(), 1);
             assert_eq!(sent[0].to, "alum@example.com");
             assert_eq!(sent[0].subject, "Password reset requested");
+            assert!(
+                sent[0]
+                    .text
+                    .contains("http://localhost/reset-password?token=")
+            );
         }
+
+        cleanup(&db).await;
+    }
+
+    fn reset_token_from(text: &str) -> String {
+        let (_, rest) = text.split_once("token=").expect("reset link in mail text");
+        rest.split(|c: char| !c.is_ascii_hexdigit())
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    #[actix_web::test]
+    async fn auth_reset_password_changes_the_password_and_burns_the_token() {
+        let fake = std::sync::Arc::new(FakeMailProvider::default());
+        let (state, db) = test_state_with_mail(MailService::new(fake.clone())).await;
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(state))
+                .wrap(AuthMiddleware)
+                .configure(configure),
+        )
+        .await;
+
+        let resp = test::call_service(
+            &app,
+            TestRequest::post()
+                .uri("/api/v1/auth/register")
+                .set_json(json!({
+                    "first_name": "Grace",
+                    "last_name": "Hopper",
+                    "age": 35,
+                    "email": "grace@example.edu",
+                    "academic_status": "phd",
+                    "password": "initial-pass",
+                }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::CREATED);
+
+        let login = test::call_service(
+            &app,
+            TestRequest::post()
+                .uri("/api/v1/auth/login")
+                .set_json(json!({
+                    "email": "grace@example.edu",
+                    "password": "initial-pass",
+                }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(login.status(), StatusCode::OK);
+        let old_session = login
+            .response()
+            .cookies()
+            .find(|c| c.name() == "alumni_session")
+            .expect("session cookie")
+            .into_owned();
+
+        let resp = test::call_service(
+            &app,
+            TestRequest::post()
+                .uri("/api/v1/auth/forgot-password")
+                .set_json(json!({ "email": "grace@example.edu" }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+
+        let token = {
+            let sent = fake.sent.lock().unwrap();
+            assert_eq!(sent.len(), 2);
+            assert_eq!(sent[1].to, "grace@example.edu");
+            assert_eq!(sent[1].subject, "Password reset requested");
+            reset_token_from(&sent[1].text)
+        };
+        assert_eq!(token.len(), 64);
+
+        let resp = test::call_service(
+            &app,
+            TestRequest::post()
+                .uri("/api/v1/auth/reset-password")
+                .set_json(json!({ "token": token, "new_password": "updated-pass" }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+
+        let revoked = test::call_service(
+            &app,
+            TestRequest::get()
+                .uri("/api/v1/auth/me")
+                .cookie(old_session)
+                .to_request(),
+        )
+        .await;
+        assert_eq!(revoked.status(), StatusCode::UNAUTHORIZED);
+
+        let new_login = test::call_service(
+            &app,
+            TestRequest::post()
+                .uri("/api/v1/auth/login")
+                .set_json(json!({
+                    "email": "grace@example.edu",
+                    "password": "updated-pass",
+                }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(new_login.status(), StatusCode::OK);
+
+        let old_login = test::call_service(
+            &app,
+            TestRequest::post()
+                .uri("/api/v1/auth/login")
+                .set_json(json!({
+                    "email": "grace@example.edu",
+                    "password": "initial-pass",
+                }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(old_login.status(), StatusCode::UNAUTHORIZED);
+
+        let replay = test::call_service(
+            &app,
+            TestRequest::post()
+                .uri("/api/v1/auth/reset-password")
+                .set_json(json!({ "token": token, "new_password": "another-pass" }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(replay.status(), StatusCode::BAD_REQUEST);
+
+        cleanup(&db).await;
+    }
+
+    #[actix_web::test]
+    async fn auth_reset_password_rejects_unknown_tokens_and_weak_passwords() {
+        let fake = std::sync::Arc::new(FakeMailProvider::default());
+        let (state, db) = test_state_with_mail(MailService::new(fake.clone())).await;
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(state))
+                .wrap(AuthMiddleware)
+                .configure(configure),
+        )
+        .await;
+        session_for(&db, "alum@example.com", Role::Alumni).await;
+
+        let unknown = test::call_service(
+            &app,
+            TestRequest::post()
+                .uri("/api/v1/auth/reset-password")
+                .set_json(json!({ "token": "deadbeef", "new_password": "updated-pass" }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
+
+        let resp = test::call_service(
+            &app,
+            TestRequest::post()
+                .uri("/api/v1/auth/forgot-password")
+                .set_json(json!({ "email": "alum@example.com" }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+
+        let token = {
+            let sent = fake.sent.lock().unwrap();
+            assert_eq!(sent.len(), 1);
+            reset_token_from(&sent[0].text)
+        };
+
+        let weak = test::call_service(
+            &app,
+            TestRequest::post()
+                .uri("/api/v1/auth/reset-password")
+                .set_json(json!({ "token": token, "new_password": "short" }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(weak.status(), StatusCode::BAD_REQUEST);
+
+        let accepted = test::call_service(
+            &app,
+            TestRequest::post()
+                .uri("/api/v1/auth/reset-password")
+                .set_json(json!({ "token": token, "new_password": "updated-pass" }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
 
         cleanup(&db).await;
     }

@@ -2,6 +2,27 @@
 
 Completed work log, newest first.
 
+## 2026-12-02 — Job market: keyless Jobicy search in the job layers
+- `alumni-api`: added the job market layers next to mail. `src/providers/mod.rs`
+  holds `JobMarketProvider` (`BoxFuture` search), `JobMarketError`
+  (`Invalid`, `Upstream`) and a cfg(test) `FakeJobMarketProvider`;
+  `src/providers/jobicy.rs` adds `JobicyProvider` against
+  `https://jobicy.com/api/v2/remote-jobs` (15 s timeout, `count` + `tag`
+  query) and maps the wire structs to `MarketJob`, including a salary string
+  built only from the parts that exist.
+- New `JobMarketService` (`src/services/job_market.rs`): trims `q`, requires
+  2..=64 characters (400 otherwise), clamps `count` to 1..=25 with default
+  10, then calls the provider.
+- New endpoint `GET /api/v1/job-market?q=<query>&count=<1-25>`
+  (`ApiJobMarketController::search`, route `routes/api_job_market.rs`,
+  OpenAPI path/schemas/tag in `main.rs`): any signed-in user, answers
+  `{source: "jobicy", jobs}`; `JobMarketError::Upstream` maps to 502 via
+  `ApiError`. `is_protected_path` now covers the route. No new dependencies
+  and no configuration; the provider is built in `main.rs` startup.
+- Verified: `cargo fmt --check` clean, `cargo clippy --all-targets` clean,
+  `cargo test` 64 passed (MongoDB on localhost:27017), including a Jobicy
+  fixture parse test with and without salary and a route test for 200/401/400.
+
 ## 2026-12-02 — Mail sending: Mailtrap (Provider A), mail service, auth + admin mail
 - `alumni-api`: built the email layers from the README design. `src/providers/`
   holds the `EmailProvider` trait (`BoxFuture` send, `is_configured` probe),
@@ -41,6 +62,27 @@ Completed work log, newest first.
   `/` 200 and `/api/health` 200 through port 80 with startup log
   `mail provider: mailtrap`. Live Mailtrap send not exercised; the demo
   sender reached only the account's own address.
+
+## 2026-12-02 — Password reset tokens: hashed single-use links and reset endpoint
+- `alumni-api`: new `src/password_reset_store.rs` (`PasswordResetStore`) over
+  the `password_resets` collection; a document is
+  `{_id: sha256-hex(raw token), user_id, expires_at}` and `main.rs` adds a TTL
+  index on `expires_at`. `create` deletes older tokens for the user and stores
+  a fresh 32-byte random token (hex) valid for 1 hour; `consume` uses
+  `find_one_and_delete` with `expires_at > now`, so a token works once and an
+  expired one is a 400, not a 500.
+- `forgot-password` now mails
+  `{APP_BASE_URL}/reset-password?token={raw token}` instead of asking the person
+  to contact the administration. Still 204 for every address and a mail
+  failure is still logged, not fatal.
+- New public `POST /api/v1/auth/reset-password` (`ResetPasswordRequest
+  {token, new_password}`): validates the password rules first, consumes the
+  token, sets the password via `UserStore::set_password` (reusing the pbkdf2
+  helper), deletes the user's remaining tokens, revokes all sessions, answers
+  204. Invalid token or password answers 400.
+- Config: `APP_BASE_URL` (default `http://localhost`), trailing slash trimmed.
+- Verified: `cargo fmt`, `cargo clippy --all-targets` clean, `cargo test` all
+  pass.
 
 ## 2026-11-25 — User-specific pages and own-profile editing
 - `alumni-api`: added `UpdateOwnProfileRequest` (`models.rs`),

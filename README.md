@@ -109,7 +109,9 @@ Docker Compose starts all layers. It is the shared wiring and is not part of one
 | Controller | Request logger, 404 guardian, and auth middleware | `services/alumni-api/src/middleware.rs`, `services/alumni-api/src/auth_middleware.rs` |
 | Controller | Stores, `/api/v1` scope, indexes, OpenAPI and Swagger UI | `services/alumni-api/src/main.rs` |
 | Service | Mail service: message rules, message build, provider selection | `services/alumni-api/src/services/` |
+| Service | Job market service: query rules, count clamp, provider selection | `services/alumni-api/src/services/job_market.rs` |
 | Provider | `EmailProvider` trait, Provider A Mailtrap, unconfigured stand-in | `services/alumni-api/src/providers/` |
+| Provider | `JobMarketProvider` trait and the Jobicy client | `services/alumni-api/src/providers/mod.rs`, `services/alumni-api/src/providers/jobicy.rs` |
 | View | HTML pages for announcements (maud templates) | `services/alumni-api/src/views/` |
 | View | JSON responses that the API returns | Serde derive on the Model structs |
 
@@ -165,7 +167,7 @@ The Service sees Provider A and Provider B through one provider interface
 (`EmailProvider` in `providers/mod.rs`). Each provider implements this
 interface. The admin controller sends mail from the admin panel through
 `POST /api/v1/admin/mail`. The auth controller sends the welcome mail at
-registration and the reset notice at forgot-password.
+registration and the password reset link at forgot-password.
 
 ### Rules
 
@@ -224,6 +226,7 @@ Copy `.env.example` to `.env` before you start Compose if you want an initial ad
 - `MAILTRAP_API_KEY`: the Mailtrap API key for email Provider A. Set it in the system environment or in `.env`.
 - `MAILTRAP_FROM_EMAIL` and `MAILTRAP_FROM_NAME`: the sender identity for outgoing mail. `MAILTRAP_FROM_EMAIL` needs a domain that Mailtrap verified.
 - `MAILTRAP_SANDBOX_ID`: set it to send into a Mailtrap sandbox instead of live inboxes.
+- `APP_BASE_URL`: the public base address used in password reset links, e.g. `http://localhost`. Default `http://localhost`.
 
 ## Routes
 
@@ -303,6 +306,21 @@ optional (absent values store as empty strings).
 | `PATCH /api/v1/job-postings/{id}` | Partial update, or status 404 |
 | `DELETE /api/v1/job-postings/{id}` | Status 204, or status 404 |
 
+`ApiJobMarketController` serves `GET /api/v1/job-market`, a keyless search of
+the public Jobicy remote job API (<https://jobicy.com/api>). Any signed-in
+member may call it. `q` accepts 2 to 64 characters and is sent as the Jobicy
+tag; `count` is clamped to 1..=25 (default 10). The answer is
+`{source: "jobicy", jobs}`, and each job carries `id`, `title`, `company`,
+`location`, `level`, `job_type`, optional `salary`, `url`, and
+`published_at`. A query that breaks the length rule answers 400 and a Jobicy
+failure answers 502. Jobicy asks for visible attribution and requires every
+apply button to link to the original job URL, so the Jobs page must credit
+Jobicy with a link.
+
+| Route | Returns |
+| --- | --- |
+| `GET /api/v1/job-market?q=<query>&count=<1-25>` | Signed in. `{source, jobs}` from Jobicy; `q` is 2 to 64 characters, `count` defaults to 10 |
+
 `AnnouncementController` serves the announcement pages as HTML. An HTML form sends only GET and POST. For this
 reason, update and delete are POST routes. After a successful change, the page redirects
 (status 303). If the input is not valid, the page shows the error with status 400. If the announcement
@@ -324,7 +342,8 @@ verified.
 | Route | Returns |
 | --- | --- |
 | `POST /api/v1/auth/register` | The new `unverified` user record (status 201), 400 on invalid input or duplicate email, or 403 for `admin`. Sends a welcome email |
-| `POST /api/v1/auth/forgot-password` | Status 204 always. Sends a reset notice when the account exists, so the answer never reveals whether it exists |
+| `POST /api/v1/auth/forgot-password` | Status 204 always. Sends a reset link when the account is active, so the answer never reveals whether the account exists |
+| `POST /api/v1/auth/reset-password` | Body `{token, new_password}`. Sets the password, revokes all sessions, and answers 204, or 400 on an invalid/expired/reused token or a password that breaks the rules |
 | `POST /api/v1/auth/login` | `AuthSession` JSON and `alumni_session` HttpOnly cookie (status 200), or 401 on wrong credentials |
 | `POST /api/v1/auth/logout` | Revokes the session and clears `alumni_session` (status 204) |
 | `GET /api/v1/auth/me` | Current `User` for the active session (status 200), or 401 when absent or expired |
@@ -332,8 +351,10 @@ verified.
 
 Register and forgot-password send mail through Provider A. A mail failure
 never fails the request: the API logs a warning and answers as usual. The
-reset notice asks the person to contact the administration. A token-based
-reset is not built yet.
+reset link is `{APP_BASE_URL}/reset-password?token={raw token}` and works once
+for one hour. The database stores only the SHA-256 hash of the token and
+removes it when it is used or expires, and a successful reset revokes every
+session of that user.
 
 `ApiAdminController` serves administrator endpoints under `/api/v1/admin`.
 Every route requires an active session with the `admin` role.
@@ -348,7 +369,8 @@ Every route requires an active session with the `admin` role.
 
 The Swagger UI shows all routes, grouped by the tags `ApiAuthController`,
 `ApiAdminController`, `ApiAlumniController`, `AnnouncementController`,
-`ApiAnnouncementController`, and `ApiJobPostingController`:
+`ApiAnnouncementController`, `ApiJobPostingController`, and
+`ApiJobMarketController`:
 http://localhost:8080/api/swagger. The gateway also serves it at
 http://localhost/api/swagger. The gateway proxies `/announcements` to the API.
 

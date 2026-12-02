@@ -13,6 +13,7 @@ import { Jobs } from '@/pages/Jobs'
 import { Login } from '@/pages/Login'
 import { NotFound } from '@/pages/NotFound'
 import { Register } from '@/pages/Register'
+import { ResetPassword } from '@/pages/ResetPassword'
 import { StudentPortal } from '@/pages/StudentPortal'
 import { Verification } from '@/pages/Verification'
 
@@ -112,6 +113,7 @@ export function App() {
           <Route path="about" element={<About />} />
           <Route path="register" element={<Register />} />
           <Route path="login" element={<Login />} />
+          <Route path="reset-password" element={<ResetPassword />} />
           <Route path="admin" element={<Admin />} />
           <Route path="404" element={<NotFound />} />
           <Route path="*" element={<Navigate to="/404" replace />} />

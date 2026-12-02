@@ -47,7 +47,7 @@ export function Login() {
     try {
       await requestPasswordReset({ email: resetEmail.trim() })
       setResetEmail('')
-      setResetNotice('If the account exists, a message goes to that address.')
+      setResetNotice('If the account exists, a reset link goes to that address.')
     } catch (e: unknown) {
       setResetError(e instanceof Error ? e.message : String(e))
     } finally {

@@ -1,12 +1,15 @@
-//! Email provider layer. Each provider wraps one external email API and
-//! implements [`EmailProvider`]. The mail service calls providers only
-//! through this trait, so Provider B can join without changes above.
+//! Provider layer. Each provider wraps one external API and implements its
+//! trait. The services call providers only through those traits, so another
+//! provider can join without changes above.
 
+pub mod jobicy;
 pub mod mailtrap;
 
 use futures_util::future::BoxFuture;
 use serde::Serialize;
 use thiserror::Error;
+
+use crate::models::MarketJob;
 
 /// One email message in provider-agnostic form.
 #[derive(Debug, Clone)]
@@ -83,6 +86,53 @@ impl EmailProvider for FakeMailProvider {
                 provider: "fake".to_owned(),
                 message_ids: vec!["fake-1".to_owned()],
             })
+        })
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum JobMarketError {
+    /// The search rules failed (query length).
+    #[error("{0}")]
+    Invalid(String),
+    /// The job market API rejected the search or was not reachable.
+    #[error("{0}")]
+    Upstream(String),
+}
+
+/// The one interface that every job market provider implements.
+pub trait JobMarketProvider: Send + Sync {
+    fn search(
+        &self,
+        query: &str,
+        count: u32,
+    ) -> BoxFuture<'_, Result<Vec<MarketJob>, JobMarketError>>;
+}
+
+/// Returns one fixed job. Tests use it as the provider.
+#[cfg(test)]
+#[derive(Debug)]
+pub struct FakeJobMarketProvider;
+
+#[cfg(test)]
+impl JobMarketProvider for FakeJobMarketProvider {
+    fn search(
+        &self,
+        _query: &str,
+        _count: u32,
+    ) -> BoxFuture<'_, Result<Vec<MarketJob>, JobMarketError>> {
+        Box::pin(async {
+            Ok(vec![MarketJob {
+                id: "1".to_owned(),
+                title: "Rust Engineer".to_owned(),
+                company: "Kotko".to_owned(),
+                location: "Remote".to_owned(),
+                level: "Senior".to_owned(),
+                job_type: "Full-Time".to_owned(),
+                salary: Some("EUR 100000-120000 yearly".to_owned()),
+                url: "https://jobicy.com/jobs/1-rust-engineer".to_owned(),
+                published_at: "2026-12-02T05:12:17+00:00".to_owned(),
+            }])
         })
     }
 }

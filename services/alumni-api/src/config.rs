@@ -26,6 +26,7 @@ pub struct Config {
     pub mailtrap_from_email: String,
     pub mailtrap_from_name: String,
     pub mailtrap_sandbox_id: Option<String>,
+    pub app_base_url: String,
 }
 
 fn optional_non_empty(key: &str) -> Option<String> {
@@ -56,6 +57,11 @@ impl Config {
                 .filter(|value| !value.is_empty())
                 .unwrap_or_else(|| "Alumni Office".to_owned()),
             mailtrap_sandbox_id: optional_non_empty("MAILTRAP_SANDBOX_ID"),
+            app_base_url: env::var("APP_BASE_URL")
+                .ok()
+                .map(|value| value.trim().trim_end_matches('/').to_owned())
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "http://localhost".to_owned()),
         }
     }
 }

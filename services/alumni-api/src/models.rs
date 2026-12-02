@@ -384,6 +384,12 @@ pub struct ForgotPasswordRequest {
     pub email: String,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ResetPasswordRequest {
+    pub token: String,
+    pub new_password: String,
+}
+
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 pub struct AuthSession {
     pub user: User,
@@ -418,6 +424,35 @@ pub struct SendMailRequest {
 pub struct SendMailResponse {
     pub provider: String,
     pub message_ids: Vec<String>,
+}
+
+/// One remote job from an external job market.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct MarketJob {
+    pub id: String,
+    pub title: String,
+    pub company: String,
+    pub location: String,
+    pub level: String,
+    pub job_type: String,
+    pub salary: Option<String>,
+    pub url: String,
+    pub published_at: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct JobMarketResponse {
+    pub source: String,
+    pub jobs: Vec<MarketJob>,
+}
+
+#[derive(Debug, Deserialize, ToSchema, utoipa::IntoParams)]
+pub struct JobMarketQuery {
+    /// Search tag, 2 to 64 characters.
+    pub q: String,
+    /// How many jobs to ask for, 1 to 25. Default 10.
+    #[serde(default)]
+    pub count: Option<u32>,
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
