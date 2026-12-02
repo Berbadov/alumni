@@ -17,9 +17,10 @@ Completed work log, newest first.
   only, so it does not reveal account existence). `register` now sends a
   welcome mail. Auth and admin mail failures are logged, never fatal. New
   `ApiError` variants `BadGateway` (502) and `ServiceUnavailable` (503).
-- Config/compose: `MAILTRAP_API_KEY`, `MAILTRAP_FROM_EMAIL` (default
-  `no-reply@demomailtrap.co`; the demo sender reaches only the account's own
-  address, so real recipients need a verified domain), `MAILTRAP_FROM_NAME`
+- Config/compose: `MAILTRAP_API_KEY`, `MAILTRAP_FROM_EMAIL` (set to
+  `no-reply@kriko.cc` from the Mailtrap-verified domain `kriko.cc`, replacing
+  the demo sender; the code fallback remains `no-reply@demomailtrap.co`, which
+  reaches only the account's own address), `MAILTRAP_FROM_NAME`
   (default `Alumni Office`), `MAILTRAP_SANDBOX_ID` (switches to the sandbox
   endpoint). Compose passes them to `alumni-api`; `.env.example` documents
   them; startup logs the provider status.
@@ -39,7 +40,7 @@ Completed work log, newest first.
   `docker compose build` passes for both images, and the running stack serves
   `/` 200 and `/api/health` 200 through port 80 with startup log
   `mail provider: mailtrap`. Live Mailtrap send not exercised; the demo
-  sender only reaches the account's own address.
+  sender reached only the account's own address.
 
 ## 2026-11-25 — User-specific pages and own-profile editing
 - `alumni-api`: added `UpdateOwnProfileRequest` (`models.rs`),

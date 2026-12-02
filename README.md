@@ -184,17 +184,17 @@ Mailtrap is Provider A. Documentation: <https://docs.mailtrap.io/api-docs>
 | Send endpoint (sandbox) | `POST https://sandbox.api.mailtrap.io/api/send/{sandbox_id}` |
 | Auth header | `Authorization: Bearer <token>` |
 | API key | System environment variable `MAILTRAP_API_KEY` |
-| Sender identity | `MAILTRAP_FROM_EMAIL` (default `no-reply@demomailtrap.co`, a demo domain that reaches only your own account address) and `MAILTRAP_FROM_NAME` (default `Alumni Office`) |
+| Sender identity | `MAILTRAP_FROM_EMAIL` (set to `no-reply@kriko.cc` for this project; the code fallback is `no-reply@demomailtrap.co`, a demo domain that reaches only your own account address) and `MAILTRAP_FROM_NAME` (default `Alumni Office`) |
 | Sandbox switch | `MAILTRAP_SANDBOX_ID`; set it to send into a sandbox inbox |
 
 Set the API key:
 
 1. Create an API token at <https://mailtrap.io/settings/api-tokens>.
 2. Set the system environment variable `MAILTRAP_API_KEY` to the token value.
-3. For real recipients, verify a domain in Mailtrap and set `MAILTRAP_FROM_EMAIL`
-   to an address on it. Without this step, the demo sender delivers only to
-   your own account address. Compose passes the variables to the `alumni-api`
-   container.
+3. Set `MAILTRAP_FROM_EMAIL` to an address on a domain verified in Mailtrap;
+   this project uses `no-reply@kriko.cc`, verified there. Without a verified
+   domain, the demo fallback delivers only to your own account address. Compose
+   passes the variables to the `alumni-api` container.
 
 Without `MAILTRAP_API_KEY`, mail endpoints answer `503`. A provider failure
 answers `502`. Test in the Mailtrap sandbox (set `MAILTRAP_SANDBOX_ID`)
