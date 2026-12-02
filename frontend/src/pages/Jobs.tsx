@@ -48,7 +48,7 @@ export function Jobs() {
   const [alumniError, setAlumniError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
-  const [marketQuery, setMarketQuery] = useState('')
+  const [marketQuery, setMarketQuery] = useState('developer')
   const [marketJobs, setMarketJobs] = useState<MarketJob[] | null>(null)
   const [marketLoading, setMarketLoading] = useState(false)
   const [marketError, setMarketError] = useState<string | null>(null)
@@ -167,9 +167,7 @@ export function Jobs() {
     }
   }
 
-  async function handleMarketSearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const query = marketQuery.trim()
+  async function runMarketSearch(query: string) {
     if (query.length < 2) {
       setMarketError('Type at least two characters, then search.')
       return
@@ -186,6 +184,16 @@ export function Jobs() {
       setMarketLoading(false)
     }
   }
+
+  async function handleMarketSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    await runMarketSearch(marketQuery.trim())
+  }
+
+  useEffect(() => {
+    void runMarketSearch('developer')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   return (
     <div>
