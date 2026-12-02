@@ -18,6 +18,11 @@ The repository still contains the React frontend. It is temporary. The Leptos fr
 it, and all `.ts` and `.tsx` files go away. The Stack, Layout and MVC sections describe the
 planned frontend. The sections for the backend describe the code as it is today.
 
+Today the stack provides: authentication and sessions, paper verification and role
+management, alumni records, announcements, job postings, and a job market search.
+Mail sending covers the admin send form, the welcome message at registration, and
+single-use password reset links.
+
 ## Stack
 
 - **Backend:** Rust, actix-web 4, MongoDB (official driver). Service: `alumni-api`.
@@ -26,6 +31,8 @@ planned frontend. The sections for the backend describe the code as it is today.
 - **Shared model (planned):** one Rust crate, `alumni-model`, used by the backend and the frontend.
 - **Database:** MongoDB 7.
 - **Runtime:** all parts run in Docker with `docker compose`.
+- **External services:** Mailtrap for email (Provider A). Jobicy for the remote job
+  market. Each one sits behind a Service and a Provider.
 
 ## Layout
 
@@ -87,8 +94,8 @@ Docker Compose starts all layers. It is the shared wiring and is not part of one
 
 | Layer | Part | File or container |
 | --- | --- | --- |
-| Model | Data shapes `User`, `RegisterUser`, `LoginRequest`, `AuthSession`, `UpdateOwnProfileRequest`, `VerifyUserRequest`, `AdminUpdateUserRequest`, `Role`, `VerificationStatus`, `Alumni`, `CreateAlumni`, `UpdateAlumni`, `Announcement`, `CreateAnnouncement`, `UpdateAnnouncement`, `JobPosting`, `CreateJobPosting`, `UpdateJobPosting` | `services/alumni-api/src/models.rs` |
-| Model | MongoDB stores for `users`, `sessions`, `alumni`, `announcements`, and `job_postings` | `services/alumni-api/src/user_store.rs`, `services/alumni-api/src/session_store.rs`, `services/alumni-api/src/alumni_store.rs`, `services/alumni-api/src/announcement_store.rs`, `services/alumni-api/src/job_posting_store.rs` |
+| Model | Data shapes `User`, `RegisterUser`, `LoginRequest`, `AuthSession`, `UpdateOwnProfileRequest`, `VerifyUserRequest`, `AdminUpdateUserRequest`, `SendMailRequest`, `SendMailResponse`, `ForgotPasswordRequest`, `ResetPasswordRequest`, `JobMarketQuery`, `MarketJob`, `JobMarketResponse`, `Role`, `VerificationStatus`, `Alumni`, `CreateAlumni`, `UpdateAlumni`, `Announcement`, `CreateAnnouncement`, `UpdateAnnouncement`, `JobPosting`, `CreateJobPosting`, `UpdateJobPosting` | `services/alumni-api/src/models.rs` |
+| Model | MongoDB stores for `users`, `sessions`, `alumni`, `announcements`, `job_postings`, and `password_resets` | `services/alumni-api/src/user_store.rs`, `services/alumni-api/src/session_store.rs`, `services/alumni-api/src/alumni_store.rs`, `services/alumni-api/src/announcement_store.rs`, `services/alumni-api/src/job_posting_store.rs`, `services/alumni-api/src/password_reset_store.rs` |
 | Model | Atomic id counters (`users`, `alumni`, `announcements`, `job_postings`) | `counters` collection, used inside the stores |
 | Model | Data rules and inactive email/SMS verification policy | `services/alumni-api/src/models.rs`, `services/alumni-api/src/verification.rs` |
 | Model | Data rules: name, email, year, degree, title, body, and job posting checks plus the `ModelError` type | `services/alumni-api/src/models.rs` |
@@ -96,13 +103,13 @@ Docker Compose starts all layers. It is the shared wiring and is not part of one
 | Model | Sample data and import | `seed/alumni.json`, `mongo-seed` container |
 | Model | Database | `mongo` container |
 | Controller | Route functions for health, hello and sum | `services/alumni-api/src/handlers.rs` |
-| Controller | `ApiAuthController`: functions for register, login, logout, current user, and own-profile updates | `services/alumni-api/src/controllers/api_auth_controller.rs` |
+| Controller | `ApiAuthController`: functions for register, login, logout, forgot-password, reset-password, current user, and own-profile updates | `services/alumni-api/src/controllers/api_auth_controller.rs` |
 | Controller | `ApiAdminController`: functions for user listing, paper verification, roles, and session revocation | `services/alumni-api/src/controllers/api_admin_controller.rs` |
 | Controller | `ApiAlumniController`: functions for the alumni JSON CRUD | `services/alumni-api/src/controllers/api_alumni_controller.rs` |
 | Controller | `AnnouncementController`: functions for the announcement pages (list, create, show, edit, update, delete) | `services/alumni-api/src/controllers/announcement_controller.rs` |
 | Controller | `ApiAnnouncementController`: functions for the announcement JSON CRUD | `services/alumni-api/src/controllers/api_announcement_controller.rs` |
 | Controller | `ApiJobPostingController`: functions for the job posting JSON CRUD | `services/alumni-api/src/controllers/api_job_posting_controller.rs` |
-| Controller | Route tables: `api_admin.rs` (JSON), `api_auth.rs` (JSON), `api_alumni.rs` (JSON), `announcement.rs` (pages), `api_announcement.rs` (JSON), and `api_job_posting.rs` (JSON) | `services/alumni-api/src/routes/` |
+| Controller | Route tables: `api_admin.rs` (JSON), `api_auth.rs` (JSON), `api_alumni.rs` (JSON), `announcement.rs` (pages), `api_announcement.rs` (JSON), `api_job_posting.rs` (JSON), and `api_job_market.rs` (JSON) | `services/alumni-api/src/routes/` |
 | Controller | Error type and HTTP status mapping `ApiError` | `services/alumni-api/src/error.rs` |
 | Middleware | Request logger (terminal line plus error log file) and the 404 guardian | `services/alumni-api/src/middleware.rs` |
 | View | Generic HTML 404 page for unmatched non-API routes | `services/alumni-api/src/views/error.rs` |
@@ -143,6 +150,9 @@ Docker Compose starts all layers. It is the shared wiring and is not part of one
 - Filter queries scan: no indexes exist on `graduation_year`, `degree`, or `full_name` yet.
 - `cargo test` needs MongoDB on `localhost:27017` (or sets `MONGO_URI`).
 - `docs/ddd.md` defines the target database design. The code follows it.
+- LinkedIn company search is not built. It needs Marketing Developer Platform
+  approval and a token from an approved app. The Jobicy search covers the same
+  need for now.
 
 ## Email sending layers
 
@@ -204,6 +214,20 @@ before you use the live endpoint.
 
 Provider B is not selected yet. It will implement the same provider interface.
 
+## Service integrations
+
+The system uses the same three layers for each external service: Controller → Service →
+Provider. A new provider implements the interface and the service selects it.
+
+| Service | Purpose | Credential | Where it lives |
+| --- | --- | --- | --- |
+| Mailtrap (Provider A) | Sends the welcome mail, the password reset link, and admin mail. | `MAILTRAP_API_KEY`; sender `MAILTRAP_FROM_EMAIL=no-reply@kriko.cc` on the verified `kriko.cc` domain | `providers/mailtrap.rs`, `services/mod.rs`, `POST /api/v1/admin/mail` |
+| Jobicy | Searches public remote jobs for the Jobs page. | None (keyless) | `providers/jobicy.rs`, `services/job_market.rs`, `GET /api/v1/job-market` |
+
+Mailtrap is the first provider. The admin panel sends one message at a time. Forgot-password
+sends a single-use link that resets the password and revokes sessions. The Jobs page shows
+external listings from Jobicy next to the alumni postings and credits Jobicy with a link.
+
 ## Run
 
 All services run in Docker. You do not need a host toolchain.
@@ -234,8 +258,9 @@ The SPA has these pages: `/` (home), `/alumni` (list), `/jobs` (job postings),
 `/about` (project and poem), `/register` (account registration), `/login`
 (sign in and sign out), `/account` (personal profile and password),
 `/verification` (unverified paper status), `/student` (student workspace),
-`/graduate` (alumni workspace), `/faculty` (announcements console), and `/admin`
-(admin panel for paper verification and roles). Navigation items and route
+`/graduate` (alumni workspace), `/faculty` (announcements console), `/admin`
+(admin panel for paper verification and roles), and `/reset-password` (password
+reset from an email link). Navigation items and route
 access adapt to the user's role: guests see `Home`, `About`, `Register`, and
 `Sign in`; `unverified` users see `Home`, `Verification`, `Account`, and
 `About`; verified students unlock `Student`, `Alumni`, `Jobs`, and `Account`;
@@ -248,6 +273,9 @@ The `/jobs` page lists job postings with All, Active, and Inactive filters. It c
 with `POST`, edits them with `PUT`, activates or deactivates them with `PATCH`, and deletes them
 with `DELETE`. Non-admin authors publish under their own account id; admins can select an account
 or an alumni record from `/api/v1/alumni`. The list reloads after each write.
+
+The page also has a "Remote openings" search. The search calls Jobicy and shows external
+listings. It credits Jobicy with a link. The first search uses the query `developer`.
 
 The API has these routes under `/api/v1`. Use port 8080 for the API or port 80 for the gateway.
 

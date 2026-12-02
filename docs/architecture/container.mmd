@@ -2,17 +2,19 @@
 flowchart TB
     subgraph Host["Host (docker compose)"]
         FE["frontend\nnginx + static SPA\nReact+Tailwind+shadcn/ui\n:80"]
-        API["alumni-api\nactix-web\n:8080\n/api/v1/auth/*: register, login, logout, forgot-password, me (MongoDB)\n/api/v1/admin/*: user verification, roles, send mail\n/api/v1/alumni: JSON CRUD (MongoDB)\n/announcements: HTML pages (MongoDB)\n/api/v1/announcements: JSON CRUD\n/api/v1/job-postings: JSON CRUD\n/api: health, swagger"]
+        API["alumni-api\nactix-web\n:8080\n/api/v1/auth/*: register, login, logout, forgot-password, reset-password, me (MongoDB)\n/api/v1/admin/*: user verification, roles, send mail\n/api/v1/alumni: JSON CRUD (MongoDB)\n/announcements: HTML pages (MongoDB)\n/api/v1/announcements: JSON CRUD\n/api/v1/job-postings: JSON CRUD\n/api/v1/job-market: Jobicy search\n/api: health, swagger"]
         Seed["mongo-seed\n(one-shot)"]
         DB["mongo:7\n:27017"]
         Vol[("mongo-data volume")]
     end
 
     MT["Mailtrap Email API\n(Provider A)\nBearer MAILTRAP_API_KEY"]
+    JB["Jobicy Public API\n(keyless)"]
 
     Browser["Browser :80"] --> FE
     FE -->|"/api/v1 proxied to :8080"| API
     API -->|27017| DB
     API -->|"POST /api/send"| MT
+    API -->|"GET /api/v2/remote-jobs"| JB
     Seed -->|mongoimport| DB
     DB --- Vol
