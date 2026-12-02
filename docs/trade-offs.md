@@ -2,6 +2,34 @@
 
 Decisions and compromises, with rationale.
 
+## Auth mail: best-effort sends, no token-based reset
+Registration sends a welcome mail and `POST /api/v1/auth/forgot-password`
+sends a reset notice, both through `MailService`. Mail failures are logged and
+never fail the request: a mail outage must not block sign-up, and a provider
+error must not expose account data. Forgot-password always answers 204 so the
+endpoint does not reveal whether an account exists; the notice asks the person
+to contact the administration. A real reset needs a stored single-use token,
+expiry, and a set-password endpoint — backlog work, not guessed at now.
+
+## Mail: provider inside alumni-api vs notifications microservice
+Chose the provider/service layers inside `alumni-api` for now. The
+`EmailProvider` trait keeps provider code swappable, so the move to
+`services/notifications/` (backlog) becomes a copy, not a rewrite. Cost:
+`alumni-api` carries an outbound HTTP dependency and the `reqwest` tree.
+
+## Mail: trait object with boxed futures vs async-trait vs enum dispatch
+Chose a plain trait returning `BoxFuture` (`futures-util` was already a
+dependency). `async_trait` would add a proc-macro dependency for one method; an
+enum would force the service to grow a match arm per provider. Boxed futures
+keep `Box<dyn EmailProvider>` dyn-compatible, so the service swaps providers at
+startup without touching call sites.
+
+## Mail: sandbox switch via environment variable
+`MAILTRAP_SANDBOX_ID` switches the endpoint to
+`sandbox.api.mailtrap.io/api/send/{id}` instead of a build flag or a second
+client. This matches Mailtrap's own recommendation to switch sandbox and
+production with environment variables.
+
 ## User-specific workspaces and self-profile updates
 Each role group has its own frontend workspace routed from `navigation.ts`:
 `/account` (all signed-in roles), `/verification` (`unverified`), `/student`

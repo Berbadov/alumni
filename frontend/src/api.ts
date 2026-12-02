@@ -4,10 +4,13 @@ import type {
   Announcement,
   AnnouncementInput,
   AuthSession,
+  ForgotPasswordInput,
   JobPosting,
   JobPostingInput,
   LoginInput,
   RegisterInput,
+  SendMailInput,
+  SendMailResult,
   UpdateOwnProfileInput,
   User,
   VerifyUserInput,
@@ -57,6 +60,12 @@ export function loginUser(input: LoginInput): Promise<AuthSession> {
 
 export function logoutUser(): Promise<void> {
   return request('/api/v1/auth/logout', { method: 'POST' })
+}
+
+export function requestPasswordReset(
+  input: ForgotPasswordInput,
+): Promise<void> {
+  return request('/api/v1/auth/forgot-password', json('POST', input))
 }
 
 export async function fetchCurrentUser(): Promise<User | null> {
@@ -117,6 +126,10 @@ export function revokeAdminUserSessions(id: number): Promise<void> {
   return request(`/api/v1/admin/users/${id}/revoke-sessions`, {
     method: 'POST',
   })
+}
+
+export function sendAdminMail(input: SendMailInput): Promise<SendMailResult> {
+  return request('/api/v1/admin/mail', json('POST', input))
 }
 
 export function fetchAlumni(): Promise<Alumni[]> {

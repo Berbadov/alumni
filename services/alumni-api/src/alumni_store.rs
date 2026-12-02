@@ -1,5 +1,5 @@
-use mongodb::bson::{DateTime, Document, doc};
 use futures_util::TryStreamExt;
+use mongodb::bson::{DateTime, Document, doc};
 use mongodb::error::{ErrorKind, WriteFailure};
 use mongodb::options::ReturnDocument;
 use mongodb::{Collection, Database};
@@ -78,7 +78,9 @@ impl AlumniStore {
             .find_one(doc! { "_id": key })
             .await
             .map_err(ModelError::internal)?;
-        doc.map(|doc| Alumni::from_doc(&doc)).transpose()?.ok_or(ModelError::NotFound)
+        doc.map(|doc| Alumni::from_doc(&doc))
+            .transpose()?
+            .ok_or(ModelError::NotFound)
     }
 
     pub async fn list(&self) -> Result<Vec<Alumni>, ModelError> {

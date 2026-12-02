@@ -31,6 +31,7 @@ mod tests {
     use serde_json::json;
 
     use super::configure;
+    use crate::AppState;
     use crate::alumni_store::AlumniStore;
     use crate::announcement_store::AnnouncementStore;
     use crate::auth_middleware::AuthMiddleware;
@@ -38,9 +39,10 @@ mod tests {
     use crate::models::{
         Alumni, Announcement, AuthSession, JobPosting, Role, User, VerificationStatus,
     };
+    use crate::providers::{FakeMailProvider, UnconfiguredProvider};
+    use crate::services::MailService;
     use crate::session_store::SessionStore;
     use crate::user_store::UserStore;
-    use crate::AppState;
 
     static TEST_DB_COUNT: AtomicU64 = AtomicU64::new(0);
 
@@ -54,6 +56,13 @@ mod tests {
     }
 
     async fn test_state() -> (AppState, String) {
+        test_state_with_mail(MailService::new(std::sync::Arc::new(
+            FakeMailProvider::default(),
+        )))
+        .await
+    }
+
+    async fn test_state_with_mail(mail: MailService) -> (AppState, String) {
         let n = TEST_DB_COUNT.fetch_add(1, Ordering::Relaxed);
         let name = format!("alumni_test_{}_{}", std::process::id(), n);
         let db = test_client().await.database(&name);
@@ -115,6 +124,7 @@ mod tests {
                 job_postings: JobPostingStore::new(&db),
                 users: UserStore::new(&db),
                 sessions: SessionStore::new(&db),
+                mail,
             },
             name,
         )
@@ -135,10 +145,7 @@ mod tests {
         let db = test_client().await.database(db_name);
         let updated = db
             .collection::<Document>("counters")
-            .find_one_and_update(
-                doc! { "_id": "users" },
-                doc! { "$inc": { "seq": 1_i64 } },
-            )
+            .find_one_and_update(doc! { "_id": "users" }, doc! { "$inc": { "seq": 1_i64 } })
             .upsert(true)
             .return_document(ReturnDocument::After)
             .await
@@ -171,7 +178,10 @@ mod tests {
             .await
             .unwrap();
         let (token, _) = SessionStore::new(&db).create(user_id).await.unwrap();
-        (user_id, actix_web::cookie::Cookie::new("alumni_session", token))
+        (
+            user_id,
+            actix_web::cookie::Cookie::new("alumni_session", token),
+        )
     }
 
     macro_rules! test_app {
@@ -281,7 +291,10 @@ mod tests {
         let uri = "/api/v1/alumni/1";
         let alumni: Alumni = test::call_and_read_body_json(
             &app,
-            TestRequest::get().uri(uri).cookie(admin.clone()).to_request(),
+            TestRequest::get()
+                .uri(uri)
+                .cookie(admin.clone())
+                .to_request(),
         )
         .await;
         assert_eq!(alumni.full_name, "Ada Lovelace");
@@ -318,11 +331,8 @@ mod tests {
         .await;
         assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
-        let resp = test::call_service(
-            &app,
-            TestRequest::get().uri(uri).cookie(admin).to_request(),
-        )
-        .await;
+        let resp =
+            test::call_service(&app, TestRequest::get().uri(uri).cookie(admin).to_request()).await;
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 
         cleanup(&db).await;
@@ -332,7 +342,10 @@ mod tests {
     async fn alumni_list_returns_all_in_id_order() {
         let (app, db, admin) = admin_app!();
 
-        for (name, email) in [("first", "first@example.com"), ("second", "second@example.com")] {
+        for (name, email) in [
+            ("first", "first@example.com"),
+            ("second", "second@example.com"),
+        ] {
             let req = TestRequest::post()
                 .uri("/api/v1/alumni")
                 .cookie(admin.clone())
@@ -460,7 +473,9 @@ mod tests {
         let req = TestRequest::post()
             .uri("/api/v1/announcements")
             .cookie(admin.clone())
-            .set_json(json!({ "title": "  Reunion  ", "body": "  Save the date  ", "author_id": 1 }))
+            .set_json(
+                json!({ "title": "  Reunion  ", "body": "  Save the date  ", "author_id": 1 }),
+            )
             .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), StatusCode::CREATED);
@@ -473,7 +488,10 @@ mod tests {
         let uri = "/api/v1/announcements/1";
         let announcement: Announcement = test::call_and_read_body_json(
             &app,
-            TestRequest::get().uri(uri).cookie(admin.clone()).to_request(),
+            TestRequest::get()
+                .uri(uri)
+                .cookie(admin.clone())
+                .to_request(),
         )
         .await;
         assert_eq!(announcement.title, "Reunion");
@@ -510,11 +528,8 @@ mod tests {
         .await;
         assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
-        let resp = test::call_service(
-            &app,
-            TestRequest::get().uri(uri).cookie(admin).to_request(),
-        )
-        .await;
+        let resp =
+            test::call_service(&app, TestRequest::get().uri(uri).cookie(admin).to_request()).await;
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 
         cleanup(&db).await;
@@ -640,7 +655,10 @@ mod tests {
         let uri = "/api/v1/job-postings/1";
         let posting: JobPosting = test::call_and_read_body_json(
             &app,
-            TestRequest::get().uri(uri).cookie(admin.clone()).to_request(),
+            TestRequest::get()
+                .uri(uri)
+                .cookie(admin.clone())
+                .to_request(),
         )
         .await;
         assert_eq!(posting.title, "Rust Engineer");
@@ -678,11 +696,8 @@ mod tests {
         .await;
         assert_eq!(resp.status(), StatusCode::NO_CONTENT);
 
-        let resp = test::call_service(
-            &app,
-            TestRequest::get().uri(uri).cookie(admin).to_request(),
-        )
-        .await;
+        let resp =
+            test::call_service(&app, TestRequest::get().uri(uri).cookie(admin).to_request()).await;
         assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 
         cleanup(&db).await;
@@ -926,9 +941,12 @@ mod tests {
     async fn announcement_form_post_creates_and_redirects() {
         let (app, db, admin) = admin_app!();
         seed_alumni!(app, admin);
-        let req = announcement_form_post("/announcements", "title=Reunion&body=Save+the+date&author_id=1")
-            .cookie(admin.clone())
-            .to_request();
+        let req = announcement_form_post(
+            "/announcements",
+            "title=Reunion&body=Save+the+date&author_id=1",
+        )
+        .cookie(admin.clone())
+        .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), StatusCode::SEE_OTHER);
         assert_eq!(resp.headers().get(LOCATION).unwrap(), "/announcements");
@@ -951,12 +969,9 @@ mod tests {
     async fn announcement_form_post_with_invalid_input_shows_the_error() {
         let (app, db, admin) = admin_app!();
         seed_alumni!(app, admin);
-        let req = announcement_form_post(
-            "/announcements",
-            "title=&body=Save+the+date&author_id=1",
-        )
-        .cookie(admin)
-        .to_request();
+        let req = announcement_form_post("/announcements", "title=&body=Save+the+date&author_id=1")
+            .cookie(admin)
+            .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
         let body = body_text(resp).await;
@@ -1350,7 +1365,8 @@ mod tests {
     #[actix_web::test]
     async fn admin_endpoints_require_admin_and_verify_or_update_users() {
         let (app, db) = test_app!();
-        let (target_id, target_cookie) = session_for(&db, "student@example.com", Role::Unverified).await;
+        let (target_id, target_cookie) =
+            session_for(&db, "student@example.com", Role::Unverified).await;
         let (_, alumni_cookie) = session_for(&db, "alum@example.com", Role::Alumni).await;
         let (admin_id, admin_cookie) = session_for(&db, "admin@example.com", Role::Admin).await;
 
@@ -1500,6 +1516,164 @@ mod tests {
         )
         .await;
         assert_eq!(relogin.status(), StatusCode::OK);
+
+        cleanup(&db).await;
+    }
+
+    #[actix_web::test]
+    async fn admin_mail_sends_through_the_service_and_provider() {
+        let (app, db, admin) = admin_app!();
+
+        let resp = test::call_service(
+            &app,
+            TestRequest::post()
+                .uri("/api/v1/admin/mail")
+                .cookie(admin)
+                .set_json(json!({
+                    "to": "Ada@Example.com",
+                    "subject": "Papers received",
+                    "text": "Your government papers are verified.",
+                }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let sent: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(sent["provider"], "fake");
+        assert_eq!(sent["message_ids"][0], "fake-1");
+
+        cleanup(&db).await;
+    }
+
+    #[actix_web::test]
+    async fn admin_mail_requires_admin_and_a_valid_message() {
+        let (app, db) = test_app!();
+        let (_, alumni) = session_for(&db, "alum@example.com", Role::Alumni).await;
+        let (_, admin) = session_for(&db, "admin@example.com", Role::Admin).await;
+
+        let resp = test::call_service(
+            &app,
+            TestRequest::post()
+                .uri("/api/v1/admin/mail")
+                .cookie(alumni)
+                .set_json(json!({ "to": "x@example.com", "subject": "s", "text": "t" }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+        let resp = test::call_service(
+            &app,
+            TestRequest::post()
+                .uri("/api/v1/admin/mail")
+                .cookie(admin)
+                .set_json(json!({ "to": "not-an-email", "subject": "s", "text": "t" }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+        cleanup(&db).await;
+    }
+
+    #[actix_web::test]
+    async fn admin_mail_answers_503_without_a_configured_provider() {
+        let (state, db) =
+            test_state_with_mail(MailService::new(std::sync::Arc::new(UnconfiguredProvider))).await;
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(state))
+                .wrap(AuthMiddleware)
+                .configure(configure),
+        )
+        .await;
+        let (_, admin) = session_for(&db, "admin@example.com", Role::Admin).await;
+
+        let resp = test::call_service(
+            &app,
+            TestRequest::post()
+                .uri("/api/v1/admin/mail")
+                .cookie(admin)
+                .set_json(json!({ "to": "ada@example.com", "subject": "s", "text": "t" }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        cleanup(&db).await;
+    }
+
+    #[actix_web::test]
+    async fn auth_register_sends_a_welcome_message() {
+        let fake = std::sync::Arc::new(FakeMailProvider::default());
+        let (state, db) = test_state_with_mail(MailService::new(fake.clone())).await;
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(state))
+                .wrap(AuthMiddleware)
+                .configure(configure),
+        )
+        .await;
+
+        let resp = test::call_service(
+            &app,
+            TestRequest::post()
+                .uri("/api/v1/auth/register")
+                .set_json(json!({
+                    "first_name": "Ada",
+                    "last_name": "Lovelace",
+                    "age": 24,
+                    "email": "Ada@Example.com",
+                    "academic_status": "grad",
+                    "password": "password123",
+                }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::CREATED);
+
+        {
+            let sent = fake.sent.lock().unwrap();
+            assert_eq!(sent.len(), 1);
+            assert_eq!(sent[0].to, "ada@example.com");
+            assert_eq!(sent[0].subject, "Welcome to the Alumni Tracking System");
+            assert!(sent[0].text.contains("Ada Lovelace"));
+        }
+
+        cleanup(&db).await;
+    }
+
+    #[actix_web::test]
+    async fn auth_forgot_password_answers_204_and_mails_only_known_active_users() {
+        let fake = std::sync::Arc::new(FakeMailProvider::default());
+        let (state, db) = test_state_with_mail(MailService::new(fake.clone())).await;
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(state))
+                .wrap(AuthMiddleware)
+                .configure(configure),
+        )
+        .await;
+        session_for(&db, "alum@example.com", Role::Alumni).await;
+
+        for email in ["alum@example.com", "ghost@example.com", "not-an-email"] {
+            let resp = test::call_service(
+                &app,
+                TestRequest::post()
+                    .uri("/api/v1/auth/forgot-password")
+                    .set_json(json!({ "email": email }))
+                    .to_request(),
+            )
+            .await;
+            assert_eq!(resp.status(), StatusCode::NO_CONTENT, "{email}");
+        }
+
+        {
+            let sent = fake.sent.lock().unwrap();
+            assert_eq!(sent.len(), 1);
+            assert_eq!(sent[0].to, "alum@example.com");
+            assert_eq!(sent[0].subject, "Password reset requested");
+        }
 
         cleanup(&db).await;
     }

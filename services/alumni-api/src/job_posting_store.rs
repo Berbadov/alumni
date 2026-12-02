@@ -153,11 +153,7 @@ impl JobPostingStore {
         self.get(id).await
     }
 
-    pub async fn update(
-        &self,
-        id: u64,
-        input: UpdateJobPosting,
-    ) -> Result<JobPosting, ModelError> {
+    pub async fn update(&self, id: u64, input: UpdateJobPosting) -> Result<JobPosting, ModelError> {
         let mut set = Document::new();
         if let Some(title) = &input.title {
             validate_job_title(title)?;

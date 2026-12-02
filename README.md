@@ -108,6 +108,8 @@ Docker Compose starts all layers. It is the shared wiring and is not part of one
 | View | Generic HTML 404 page for unmatched non-API routes | `services/alumni-api/src/views/error.rs` |
 | Controller | Request logger, 404 guardian, and auth middleware | `services/alumni-api/src/middleware.rs`, `services/alumni-api/src/auth_middleware.rs` |
 | Controller | Stores, `/api/v1` scope, indexes, OpenAPI and Swagger UI | `services/alumni-api/src/main.rs` |
+| Service | Mail service: message rules, message build, provider selection | `services/alumni-api/src/services/` |
+| Provider | `EmailProvider` trait, Provider A Mailtrap, unconfigured stand-in | `services/alumni-api/src/providers/` |
 | View | HTML pages for announcements (maud templates) | `services/alumni-api/src/views/` |
 | View | JSON responses that the API returns | Serde derive on the Model structs |
 
@@ -142,9 +144,8 @@ Docker Compose starts all layers. It is the shared wiring and is not part of one
 
 ## Email sending layers
 
-The email subsystem has three layers: Controller, Service, and Provider.
-The Service and the Provider layers are not in the code yet. This section
-describes the target design.
+The email subsystem has three layers: Controller, Service, and Provider. All
+three layers exist in `alumni-api` today. Provider B is a reserved slot.
 
 ```mermaid
 flowchart LR
@@ -154,15 +155,17 @@ flowchart LR
     PA --> MT["Mailtrap email API"]
 ```
 
-| Layer | Job | Where it will live |
+| Layer | Job | Where it lives |
 | --- | --- | --- |
 | Controller | Decides when the app sends mail. Calls the Service. | `services/alumni-api/src/controllers/` |
-| Service | Holds the message rules. Builds the message. Selects the provider. | `services/alumni-api/src/services/` (planned) |
-| Provider | Sends the message through one external email API. | `services/alumni-api/src/providers/` (planned) |
+| Service | Holds the message rules. Builds the message. Selects the provider. | `services/alumni-api/src/services/` |
+| Provider | Sends the message through one external email API. | `services/alumni-api/src/providers/` |
 
-The Service sees Provider A and Provider B through one provider interface. Each
-provider implements this interface. The first caller is the registration
-controller. It sends the email verification message.
+The Service sees Provider A and Provider B through one provider interface
+(`EmailProvider` in `providers/mod.rs`). Each provider implements this
+interface. The admin controller sends mail from the admin panel through
+`POST /api/v1/admin/mail`. The auth controller sends the welcome mail at
+registration and the reset notice at forgot-password.
 
 ### Rules
 
@@ -178,18 +181,22 @@ Mailtrap is Provider A. Documentation: <https://docs.mailtrap.io/api-docs>
 | --- | --- |
 | Send endpoint (live) | `POST https://send.api.mailtrap.io/api/send` |
 | Send endpoint (bulk) | `POST https://bulk.api.mailtrap.io/api/send` |
+| Send endpoint (sandbox) | `POST https://sandbox.api.mailtrap.io/api/send/{sandbox_id}` |
 | Auth header | `Authorization: Bearer <token>` |
 | API key | System environment variable `MAILTRAP_API_KEY` |
+| Sender identity | `MAILTRAP_FROM_EMAIL` (required) and `MAILTRAP_FROM_NAME` (default `Alumni Office`) |
+| Sandbox switch | `MAILTRAP_SANDBOX_ID`; set it to send into a sandbox inbox |
 
 Set the API key:
 
 1. Create an API token at <https://mailtrap.io/settings/api-tokens>.
 2. Set the system environment variable `MAILTRAP_API_KEY` to the token value.
-3. Pass the variable to the `alumni-api` container through the `environment`
-   list in `docker-compose.yml`. This Compose entry lands with the provider code.
+3. Set `MAILTRAP_FROM_EMAIL` to a sender address on a domain that Mailtrap
+   verified. Compose passes the variables to the `alumni-api` container.
 
-Test in the Mailtrap sandbox before you use the live endpoint. See the Mailtrap
-documentation.
+Without `MAILTRAP_API_KEY`, mail endpoints answer `503`. A provider failure
+answers `502`. Test in the Mailtrap sandbox (set `MAILTRAP_SANDBOX_ID`)
+before you use the live endpoint.
 
 Provider B is not selected yet. It will implement the same provider interface.
 
@@ -212,7 +219,9 @@ Copy `.env.example` to `.env` before you start Compose if you want an initial ad
 
 - `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`: create or promote an initial `admin` user at API startup.
 - `REQUIRE_EMAIL_VERIFICATION` and `REQUIRE_SMS_VERIFICATION`: keep `false` until email and SMS providers are wired.
-- `MAILTRAP_API_KEY`: the Mailtrap API key for email Provider A. Set it in the system environment. See "Email sending layers".
+- `MAILTRAP_API_KEY`: the Mailtrap API key for email Provider A. Set it in the system environment or in `.env`.
+- `MAILTRAP_FROM_EMAIL` and `MAILTRAP_FROM_NAME`: the sender identity for outgoing mail. `MAILTRAP_FROM_EMAIL` needs a domain that Mailtrap verified.
+- `MAILTRAP_SANDBOX_ID`: set it to send into a Mailtrap sandbox instead of live inboxes.
 
 ## Routes
 
@@ -312,11 +321,17 @@ verified.
 
 | Route | Returns |
 | --- | --- |
-| `POST /api/v1/auth/register` | The new `unverified` user record (status 201), 400 on invalid input or duplicate email, or 403 for `admin` |
+| `POST /api/v1/auth/register` | The new `unverified` user record (status 201), 400 on invalid input or duplicate email, or 403 for `admin`. Sends a welcome email |
+| `POST /api/v1/auth/forgot-password` | Status 204 always. Sends a reset notice when the account exists, so the answer never reveals whether it exists |
 | `POST /api/v1/auth/login` | `AuthSession` JSON and `alumni_session` HttpOnly cookie (status 200), or 401 on wrong credentials |
 | `POST /api/v1/auth/logout` | Revokes the session and clears `alumni_session` (status 204) |
 | `GET /api/v1/auth/me` | Current `User` for the active session (status 200), or 401 when absent or expired |
 | `PATCH /api/v1/auth/me` | Updates own profile fields or password after checking `current_password` (status 200) |
+
+Register and forgot-password send mail through Provider A. A mail failure
+never fails the request: the API logs a warning and answers as usual. The
+reset notice asks the person to contact the administration. A token-based
+reset is not built yet.
 
 `ApiAdminController` serves administrator endpoints under `/api/v1/admin`.
 Every route requires an active session with the `admin` role.
@@ -327,6 +342,7 @@ Every route requires an active session with the `admin` role.
 | `POST /api/v1/admin/users/{id}/verify` | Approves or rejects government-paper verification and revokes active sessions |
 | `PATCH /api/v1/admin/users/{id}` | Updates `roles` or `is_active` and revokes active sessions |
 | `POST /api/v1/admin/users/{id}/revoke-sessions` | Revokes all active sessions for one user (status 204) |
+| `POST /api/v1/admin/mail` | Sends one email through Provider A (Mailtrap). Fields: `to`, `subject`, `text`. Returns `{provider, message_ids}`. Status 400 on invalid fields, 503 without a configured provider, 502 when the provider fails |
 
 The Swagger UI shows all routes, grouped by the tags `ApiAuthController`,
 `ApiAdminController`, `ApiAlumniController`, `AnnouncementController`,

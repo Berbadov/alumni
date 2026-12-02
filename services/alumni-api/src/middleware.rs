@@ -91,7 +91,12 @@ fn now_hms() -> String {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     let tod = secs % 86_400;
-    format!("{:02}:{:02}:{:02}", tod / 3_600, (tod % 3_600) / 60, tod % 60)
+    format!(
+        "{:02}:{:02}:{:02}",
+        tod / 3_600,
+        (tod % 3_600) / 60,
+        tod % 60
+    )
 }
 
 fn format_log_line(
@@ -154,9 +159,10 @@ mod tests {
     async fn guardian_returns_json_404_with_reason_for_api_paths() {
         let app = test::init_service(
             App::new()
-                .service(web::resource("/api/health").route(web::get().to(|| async {
-                    HttpResponse::Ok().finish()
-                })))
+                .service(
+                    web::resource("/api/health")
+                        .route(web::get().to(|| async { HttpResponse::Ok().finish() })),
+                )
                 .default_service(web::route().to(not_found)),
         )
         .await;
@@ -194,9 +200,10 @@ mod tests {
         let app = test::init_service(
             App::new()
                 .wrap(RequestLogger::new(log.clone()))
-                .service(web::resource("/ok").route(web::get().to(|| async {
-                    HttpResponse::Ok().finish()
-                })))
+                .service(
+                    web::resource("/ok")
+                        .route(web::get().to(|| async { HttpResponse::Ok().finish() })),
+                )
                 .default_service(web::route().to(not_found)),
         )
         .await;

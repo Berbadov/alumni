@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, Eye, EyeOff } from 'lucide-react'
-import { loginUser } from '@/api'
+import { loginUser, requestPasswordReset } from '@/api'
 import { useAuth } from '@/auth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,6 +15,11 @@ export function Login() {
   const [submitting, setSubmitting] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [resetOpen, setResetOpen] = useState(false)
+  const [resetEmail, setResetEmail] = useState('')
+  const [resetting, setResetting] = useState(false)
+  const [resetError, setResetError] = useState<string | null>(null)
+  const [resetNotice, setResetNotice] = useState<string | null>(null)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -32,6 +37,28 @@ export function Login() {
     } finally {
       setSubmitting(false)
     }
+  }
+
+  async function handleResetSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setResetting(true)
+    setResetError(null)
+    setResetNotice(null)
+    try {
+      await requestPasswordReset({ email: resetEmail.trim() })
+      setResetEmail('')
+      setResetNotice('If the account exists, a message goes to that address.')
+    } catch (e: unknown) {
+      setResetError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setResetting(false)
+    }
+  }
+
+  function toggleResetForm() {
+    setResetOpen((open) => !open)
+    setResetError(null)
+    setResetNotice(null)
   }
 
   async function handleLogout() {
@@ -300,6 +327,77 @@ export function Login() {
                     </Link>
                   </div>
                 </form>
+
+                <div className="mt-6 border-t border-line pt-6">
+                  {resetOpen ? (
+                    <form className="space-y-4" onSubmit={handleResetSubmit}>
+                      <div className="space-y-2">
+                        <label
+                          htmlFor="reset-email"
+                          className="type-label text-ink-muted"
+                        >
+                          Account e-mail
+                        </label>
+                        <Input
+                          id="reset-email"
+                          name="email"
+                          type="email"
+                          autoComplete="email"
+                          required
+                          placeholder="ada@example.edu"
+                          value={resetEmail}
+                          onChange={(e) => setResetEmail(e.target.value)}
+                        />
+                      </div>
+
+                      {resetError ? (
+                        <div
+                          role="alert"
+                          className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border border-destructive/40 bg-white px-4 py-3"
+                        >
+                          <span className="type-label text-destructive">
+                            Error
+                          </span>
+                          <span className="type-ui text-destructive">
+                            {resetError}
+                          </span>
+                        </div>
+                      ) : null}
+
+                      {resetNotice ? (
+                        <p
+                          role="status"
+                          className="type-ui flex items-center gap-2 text-ink"
+                        >
+                          <span className="live-dot" aria-hidden="true" />
+                          {resetNotice}
+                        </p>
+                      ) : null}
+
+                      <div className="flex flex-wrap items-center gap-4">
+                        <Button type="submit" disabled={resetting}>
+                          {resetting ? 'Sending…' : 'Send reset notice'}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={resetting}
+                          onClick={toggleResetForm}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      className="type-ui text-mulberry underline underline-offset-4 hover:decoration-rose"
+                      onClick={toggleResetForm}
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
               </section>
             )}
           </div>

@@ -1,5 +1,5 @@
-use mongodb::bson::{DateTime, Document, doc};
 use futures_util::TryStreamExt;
+use mongodb::bson::{DateTime, Document, doc};
 use mongodb::options::ReturnDocument;
 use mongodb::{Collection, Database};
 

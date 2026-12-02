@@ -15,11 +15,8 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
             .route(web::get().to(announcements::show))
             .route(web::post().to(announcements::update)),
     )
+    .service(web::resource("/announcements/{id}/edit").route(web::get().to(announcements::edit)))
     .service(
-        web::resource("/announcements/{id}/edit").route(web::get().to(announcements::edit)),
-    )
-    .service(
-        web::resource("/announcements/{id}/delete")
-            .route(web::post().to(announcements::delete)),
+        web::resource("/announcements/{id}/delete").route(web::post().to(announcements::delete)),
     );
 }

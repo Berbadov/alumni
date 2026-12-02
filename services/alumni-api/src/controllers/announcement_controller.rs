@@ -84,7 +84,10 @@ pub async fn create(
                 input: &form,
                 error,
             };
-            html(StatusCode::BAD_REQUEST, announcements::index(&all, Some(&draft)))
+            html(
+                StatusCode::BAD_REQUEST,
+                announcements::index(&all, Some(&draft)),
+            )
         }),
         Err(err) => Err(err),
     })

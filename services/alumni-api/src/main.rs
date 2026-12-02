@@ -10,7 +10,9 @@ mod handlers;
 mod job_posting_store;
 mod middleware;
 mod models;
+mod providers;
 mod routes;
+mod services;
 mod session_store;
 mod user_store;
 mod verification;
@@ -19,7 +21,7 @@ mod views;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use actix_web::{middleware::Logger, web, App, HttpServer};
+use actix_web::{App, HttpServer, middleware::Logger, web};
 use controllers::{
     announcement_controller, api_admin_controller, api_alumni_controller,
     api_announcement_controller, api_auth_controller, api_job_posting_controller,
@@ -48,7 +50,7 @@ use verification::VerificationPolicy;
     ),
     tags(
         (name = "ApiAuthController", description = "JSON registration and authentication under /api/v1/auth"),
-        (name = "ApiAdminController", description = "Admin user management and paper verification under /api/v1/admin"),
+        (name = "ApiAdminController", description = "Admin user management, paper verification, session revocation, and mail sending under /api/v1/admin"),
         (name = "ApiAlumniController", description = "JSON alumni CRUD under /api/v1/alumni"),
         (name = "AnnouncementController", description = "HTML pages under /announcements: list, create, show, edit, update, delete"),
         (name = "ApiAnnouncementController", description = "JSON announcement CRUD under /api/v1/announcements (alias: /api/announcements)"),
@@ -58,6 +60,7 @@ use verification::VerificationPolicy;
         handlers::health,
         api_auth_controller::register,
         api_auth_controller::login,
+        api_auth_controller::forgot_password,
         api_auth_controller::logout,
         api_auth_controller::me,
         api_auth_controller::update_me,
@@ -65,6 +68,7 @@ use verification::VerificationPolicy;
         api_admin_controller::verify_user,
         api_admin_controller::update_user,
         api_admin_controller::revoke_sessions,
+        api_admin_controller::send_mail,
         api_alumni_controller::create,
         api_alumni_controller::list,
         api_alumni_controller::get,
@@ -94,6 +98,7 @@ use verification::VerificationPolicy;
         models::User,
         models::RegisterUser,
         models::LoginRequest,
+        models::ForgotPasswordRequest,
         models::AuthSession,
         models::UpdateOwnProfileRequest,
         models::VerifyUserRequest,
@@ -109,6 +114,8 @@ use verification::VerificationPolicy;
         models::JobPosting,
         models::CreateJobPosting,
         models::UpdateJobPosting,
+        models::SendMailRequest,
+        models::SendMailResponse,
         handlers::Health
     ))
 )]
@@ -121,6 +128,7 @@ pub struct AppState {
     pub job_postings: JobPostingStore,
     pub users: UserStore,
     pub sessions: SessionStore,
+    pub mail: services::MailService,
 }
 
 fn io_error(err: impl std::fmt::Display) -> std::io::Error {
@@ -152,27 +160,15 @@ async fn main() -> std::io::Result<()> {
         .await
         .map_err(io_error)?;
     db.collection::<mongodb::bson::Document>("announcements")
-        .create_index(
-            IndexModel::builder()
-                .keys(doc! { "author_id": 1 })
-                .build(),
-        )
+        .create_index(IndexModel::builder().keys(doc! { "author_id": 1 }).build())
         .await
         .map_err(io_error)?;
     db.collection::<mongodb::bson::Document>("job_postings")
-        .create_index(
-            IndexModel::builder()
-                .keys(doc! { "author_id": 1 })
-                .build(),
-        )
+        .create_index(IndexModel::builder().keys(doc! { "author_id": 1 }).build())
         .await
         .map_err(io_error)?;
     db.collection::<mongodb::bson::Document>("job_postings")
-        .create_index(
-            IndexModel::builder()
-                .keys(doc! { "is_active": 1 })
-                .build(),
-        )
+        .create_index(IndexModel::builder().keys(doc! { "is_active": 1 }).build())
         .await
         .map_err(io_error)?;
     db.collection::<mongodb::bson::Document>("users")
@@ -223,12 +219,23 @@ async fn main() -> std::io::Result<()> {
             .map_err(|err| io_error(error::ApiError::from(err)))?;
     }
 
+    let mail = services::MailService::from_config(&cfg);
+    log::info!(
+        "mail provider: {}",
+        if mail.is_configured() {
+            "mailtrap"
+        } else {
+            "not configured (set MAILTRAP_API_KEY and MAILTRAP_FROM_EMAIL)"
+        }
+    );
+
     let state = web::Data::new(AppState {
         alumni: AlumniStore::new(&db),
         announcements: AnnouncementStore::new(&db),
         job_postings: JobPostingStore::new(&db),
         users,
         sessions: SessionStore::new(&db),
+        mail,
     });
 
     let error_log = PathBuf::from(&cfg.error_log);
@@ -244,8 +251,7 @@ async fn main() -> std::io::Result<()> {
             .wrap(AuthMiddleware)
             .default_service(web::route().to(middleware::not_found))
             .service(
-                SwaggerUi::new("/api/swagger/{_:.*}")
-                    .url("/api/openapi.json", ApiDoc::openapi()),
+                SwaggerUi::new("/api/swagger/{_:.*}").url("/api/openapi.json", ApiDoc::openapi()),
             )
             .service(handlers::health)
             .service(handlers::swagger_redirect)

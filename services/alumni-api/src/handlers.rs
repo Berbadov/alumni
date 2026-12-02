@@ -1,4 +1,4 @@
-use actix_web::{get, web, web::Json, HttpResponse};
+use actix_web::{HttpResponse, get, web, web::Json};
 use serde::Serialize;
 use utoipa::ToSchema;
 

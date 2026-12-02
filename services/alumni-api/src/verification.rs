@@ -106,7 +106,10 @@ mod tests {
 
     #[test]
     fn phone_number_validates_digits() {
-        assert_eq!(validate_phone_number(" +905551112233 ").unwrap(), "+905551112233");
+        assert_eq!(
+            validate_phone_number(" +905551112233 ").unwrap(),
+            "+905551112233"
+        );
         for bad in ["", "abc", "+12", "1234567890123456"] {
             assert!(matches!(
                 validate_phone_number(bad),

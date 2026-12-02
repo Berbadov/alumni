@@ -7,7 +7,9 @@ use actix_web::{HttpResponse, web};
 use crate::AppState;
 use crate::auth_middleware::AuthenticatedUser;
 use crate::error::ApiError;
-use crate::models::{AdminUpdateUserRequest, User, VerifyUserRequest};
+use crate::models::{
+    AdminUpdateUserRequest, SendMailRequest, SendMailResponse, User, VerifyUserRequest,
+};
 
 /// Lists all registered users, ordered by id.
 #[utoipa::path(
@@ -79,10 +81,7 @@ pub async fn update_user(
 ) -> Result<web::Json<User>, ApiError> {
     actor.can_manage_users()?;
     let target_id = path.into_inner();
-    let (updated, revoke_sessions) = state
-        .users
-        .admin_update(actor.id, target_id, &body)
-        .await?;
+    let (updated, revoke_sessions) = state.users.admin_update(actor.id, target_id, &body).await?;
     if revoke_sessions {
         state.sessions.revoke_for_user(target_id).await?;
     }
@@ -112,4 +111,32 @@ pub async fn revoke_sessions(
     let _ = state.users.get(target_id).await?;
     state.sessions.revoke_for_user(target_id).await?;
     Ok(HttpResponse::NoContent().finish())
+}
+
+/// Sends one email through the mail service and Provider A (Mailtrap).
+#[utoipa::path(
+    post,
+    path = "/api/v1/admin/mail",
+    tag = "ApiAdminController",
+    request_body = SendMailRequest,
+    responses(
+        (status = 200, description = "Mail accepted by the provider", body = SendMailResponse),
+        (status = 400, description = "Invalid recipient, subject, or body"),
+        (status = 401, description = "Authentication required"),
+        (status = 403, description = "Admin role required"),
+        (status = 502, description = "The provider rejected the message or was not reachable"),
+        (status = 503, description = "No mail provider is configured"),
+    ),
+)]
+pub async fn send_mail(
+    state: web::Data<AppState>,
+    AuthenticatedUser(actor): AuthenticatedUser,
+    body: web::Json<SendMailRequest>,
+) -> Result<web::Json<SendMailResponse>, ApiError> {
+    actor.can_manage_users()?;
+    let receipt = state.mail.send(&body.to, &body.subject, &body.text).await?;
+    Ok(web::Json(SendMailResponse {
+        provider: receipt.provider,
+        message_ids: receipt.message_ids,
+    }))
 }

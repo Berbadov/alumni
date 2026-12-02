@@ -7,7 +7,10 @@ use actix_web::{HttpRequest, HttpResponse, web};
 use crate::AppState;
 use crate::auth_middleware::{AuthenticatedUser, SESSION_COOKIE_NAME, extract_session_token};
 use crate::error::ApiError;
-use crate::models::{AuthSession, LoginRequest, RegisterUser, UpdateOwnProfileRequest, User};
+use crate::models::{
+    AuthSession, ForgotPasswordRequest, LoginRequest, RegisterUser, UpdateOwnProfileRequest, User,
+    clean_email, validate_email,
+};
 
 const SESSION_MAX_AGE_SECS: i64 = 7 * 24 * 60 * 60;
 
@@ -37,7 +40,52 @@ pub async fn register(
     body: web::Json<RegisterUser>,
 ) -> Result<HttpResponse, ApiError> {
     let user = state.users.register(&body).await?;
+    let text = format!(
+        "Hello {name},\n\nYour account is created and waits for government-paper verification. \
+         You will be notified once the administration reviews your documents.\n",
+        name = user.full_name,
+    );
+    if let Err(err) = state
+        .mail
+        .send(&user.email, "Welcome to the Alumni Tracking System", &text)
+        .await
+    {
+        log::warn!("registration mail failed: {err}");
+    }
     Ok(HttpResponse::Created().json(user))
+}
+
+/// Requests a password reset mail. Answers `204` for every email address so
+/// callers cannot learn which accounts exist.
+#[utoipa::path(
+    post,
+    path = "/api/v1/auth/forgot-password",
+    tag = "ApiAuthController",
+    request_body = ForgotPasswordRequest,
+    responses((status = 204, description = "Request accepted")),
+)]
+pub async fn forgot_password(
+    state: web::Data<AppState>,
+    body: web::Json<ForgotPasswordRequest>,
+) -> Result<HttpResponse, ApiError> {
+    if validate_email(&body.email).is_ok()
+        && let Ok(Some(user)) = state.users.find_by_email(&clean_email(&body.email)).await
+        && user.is_active
+    {
+        let text = format!(
+            "Hello {name},\n\nA password reset was requested for your account. \
+             Contact the administration to reset your password.\n",
+            name = user.full_name,
+        );
+        if let Err(err) = state
+            .mail
+            .send(&user.email, "Password reset requested", &text)
+            .await
+        {
+            log::warn!("password reset mail failed: {err}");
+        }
+    }
+    Ok(HttpResponse::NoContent().finish())
 }
 
 /// Authenticates a user and issues an `HttpOnly` session cookie.
@@ -56,7 +104,10 @@ pub async fn login(
     state: web::Data<AppState>,
     body: web::Json<LoginRequest>,
 ) -> Result<HttpResponse, ApiError> {
-    let user = state.users.authenticate(&body.email, &body.password).await?;
+    let user = state
+        .users
+        .authenticate(&body.email, &body.password)
+        .await?;
     let (raw_token, expires_at) = state.sessions.create(user.id).await?;
     let cookie = build_session_cookie(&raw_token, SESSION_MAX_AGE_SECS);
     Ok(HttpResponse::Ok()
@@ -71,7 +122,10 @@ pub async fn login(
     tag = "ApiAuthController",
     responses((status = 204, description = "Logged out")),
 )]
-pub async fn logout(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResponse, ApiError> {
+pub async fn logout(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+) -> Result<HttpResponse, ApiError> {
     if let Some(token) = extract_session_token(&req) {
         state.sessions.revoke(&token).await?;
     }

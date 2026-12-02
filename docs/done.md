@@ -2,6 +2,34 @@
 
 Completed work log, newest first.
 
+## 2026-12-02 — Mail sending: Mailtrap (Provider A), mail service, auth + admin mail
+- `alumni-api`: built the email layers from the README design. `src/providers/`
+  holds the `EmailProvider` trait (`BoxFuture` send, `is_configured` probe),
+  `EmailMessage`/`EmailReceipt`/`EmailError`, Provider A `MailtrapProvider`
+  (Bearer token, live + sandbox endpoints, 15 s timeout), and an
+  `UnconfiguredProvider` stand-in. `src/services/` holds `MailService`
+  (message rules: valid recipient, subject at most 200 chars, text at most
+  10 000 chars; provider selection from config).
+- New endpoints: `POST /api/v1/admin/mail` (`ApiAdminController::send_mail`;
+  admin only, body `{to, subject, text}`, answers `{provider, message_ids}`;
+  400/502/503) and `POST /api/v1/auth/forgot-password`
+  (`ApiAuthController::forgot_password`; always 204, mails an active account
+  only, so it does not reveal account existence). `register` now sends a
+  welcome mail. Auth and admin mail failures are logged, never fatal. New
+  `ApiError` variants `BadGateway` (502) and `ServiceUnavailable` (503).
+- Config/compose: `MAILTRAP_API_KEY`, `MAILTRAP_FROM_EMAIL`,
+  `MAILTRAP_FROM_NAME` (default `Alumni Office`), `MAILTRAP_SANDBOX_ID`
+  (switches to the sandbox endpoint). Compose passes them to `alumni-api`;
+  `.env.example` documents them; startup logs the provider status.
+- Frontend: "Send mail" card on `/admin` (`src/pages/Admin.tsx`), a
+  "Forgot password?" form on `/login` (`src/pages/Login.tsx`), new
+  `src/components/ui/textarea.tsx`, API functions `sendAdminMail` and
+  `requestPasswordReset`, and the matching types.
+- Verified: `cargo fmt --check` clean, `cargo clippy --all-targets` clean,
+  `cargo test` 59 passed (MongoDB on localhost:27017), `npm run build` passes.
+  Live Mailtrap send not exercised (needs a verified sender domain);
+  `MAILTRAP_SANDBOX_ID` switches the endpoint for tests.
+
 ## 2026-11-25 — User-specific pages and own-profile editing
 - `alumni-api`: added `UpdateOwnProfileRequest` (`models.rs`),
   `UserStore::update_own_profile` (`user_store.rs`), and `PATCH /api/v1/auth/me`

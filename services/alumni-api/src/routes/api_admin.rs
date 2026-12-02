@@ -16,5 +16,6 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
         .service(
             web::resource("/api/v1/admin/users/{id}/revoke-sessions")
                 .route(web::post().to(admin::revoke_sessions)),
-        );
+        )
+        .service(web::resource("/api/v1/admin/mail").route(web::post().to(admin::send_mail)));
 }

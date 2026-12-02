@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom'
 import {
   fetchAdminUsers,
   revokeAdminUserSessions,
+  sendAdminMail,
   updateAdminUser,
   verifyAdminUser,
 } from '@/api'
 import { useAuth } from '@/auth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import {
   Table,
   TableBody,
@@ -102,6 +104,10 @@ export function Admin() {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  const [mailTo, setMailTo] = useState('')
+  const [mailSubject, setMailSubject] = useState('')
+  const [mailText, setMailText] = useState('')
+  const [mailBusy, setMailBusy] = useState(false)
 
   const isAdmin = Boolean(user?.roles.includes('admin'))
 
@@ -240,6 +246,34 @@ export function Admin() {
       setError(message(e))
     } finally {
       setBusyId(null)
+    }
+  }
+
+  async function handleSendMail(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setMailBusy(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const result = await sendAdminMail({
+        to: mailTo,
+        subject: mailSubject,
+        text: mailText,
+      })
+      setNotice(
+        `Mail sent via ${result.provider}.${
+          result.message_ids.length > 0
+            ? ` Message ids: ${result.message_ids.join(', ')}`
+            : ''
+        }`,
+      )
+      setMailTo('')
+      setMailSubject('')
+      setMailText('')
+    } catch (e: unknown) {
+      setError(message(e))
+    } finally {
+      setMailBusy(false)
     }
   }
 
@@ -694,6 +728,83 @@ export function Admin() {
                 </Table>
               </section>
             )}
+
+            <section
+              aria-labelledby="admin-mail-heading"
+              className="corner-ticks relative rounded-plate border border-line-strong bg-white p-6 md:p-8"
+            >
+              <span className="tick" aria-hidden="true" />
+              <span className="tick" aria-hidden="true" />
+              <span className="tick" aria-hidden="true" />
+              <span className="tick" aria-hidden="true" />
+
+              <p className="type-label text-ink-muted">09 / SEND MAIL</p>
+              <h2 id="admin-mail-heading" className="type-h2 mt-4 text-ink">
+                Send <em className="font-normal italic text-mulberry">mail</em>.
+              </h2>
+              <p className="type-ui mt-2 max-w-[54ch] text-ink-muted">
+                Dispatch one message through Provider A (Mailtrap). The sender
+                address comes from the API environment.
+              </p>
+
+              <form className="mt-8 max-w-2xl space-y-6" onSubmit={handleSendMail}>
+                <div className="space-y-2">
+                  <label htmlFor="admin-mail-to" className="type-label text-ink-muted">
+                    To
+                  </label>
+                  <Input
+                    id="admin-mail-to"
+                    type="email"
+                    required
+                    value={mailTo}
+                    onChange={(e) => setMailTo(e.target.value)}
+                    placeholder="recipient@example.edu"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label htmlFor="admin-mail-subject" className="type-label text-ink-muted">
+                    Subject
+                  </label>
+                  <Input
+                    id="admin-mail-subject"
+                    required
+                    maxLength={200}
+                    value={mailSubject}
+                    onChange={(e) => setMailSubject(e.target.value)}
+                    placeholder="Papers received"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label htmlFor="admin-mail-text" className="type-label text-ink-muted">
+                    Message
+                  </label>
+                  <Textarea
+                    id="admin-mail-text"
+                    required
+                    value={mailText}
+                    onChange={(e) => setMailText(e.target.value)}
+                    placeholder="Your government papers are verified."
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button type="submit" disabled={mailBusy}>
+                    {mailBusy ? 'Sending…' : 'Send mail'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={mailBusy}
+                    onClick={() => {
+                      setMailTo('')
+                      setMailSubject('')
+                      setMailText('')
+                    }}
+                  >
+                    Clear
+                  </Button>
+                </div>
+              </form>
+            </section>
           </>
         )}
       </div>

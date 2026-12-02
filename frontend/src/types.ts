@@ -71,6 +71,10 @@ export interface LoginInput {
   password: string
 }
 
+export interface ForgotPasswordInput {
+  email: string
+}
+
 export interface AuthSession {
   user: User
   expires_at: string
@@ -85,6 +89,17 @@ export interface VerifyUserInput {
 export interface AdminUpdateUserInput {
   roles?: AssignableRole[]
   is_active?: boolean
+}
+
+export interface SendMailInput {
+  to: string
+  subject: string
+  text: string
+}
+
+export interface SendMailResult {
+  provider: string
+  message_ids: string[]
 }
 
 export interface Alumni {

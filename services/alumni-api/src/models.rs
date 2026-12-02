@@ -54,7 +54,9 @@ fn read_u64(doc: &Document, key: &str, what: &str) -> Result<u64, ModelError> {
 }
 
 fn read_string(doc: &Document, key: &str, what: &str) -> Result<String, ModelError> {
-    doc.get_str(key).map_err(|_| corrupt(what)).map(str::to_owned)
+    doc.get_str(key)
+        .map_err(|_| corrupt(what))
+        .map(str::to_owned)
 }
 
 fn read_bool(doc: &Document, key: &str, what: &str) -> Result<bool, ModelError> {
@@ -82,7 +84,11 @@ fn read_optional_u64(doc: &Document, key: &str, what: &str) -> Result<Option<u64
     }
 }
 
-fn read_optional_string(doc: &Document, key: &str, what: &str) -> Result<Option<String>, ModelError> {
+fn read_optional_string(
+    doc: &Document,
+    key: &str,
+    what: &str,
+) -> Result<Option<String>, ModelError> {
     match doc.get(key) {
         None | Some(Bson::Null) => Ok(None),
         Some(Bson::String(value)) => Ok(Some(value.clone())),
@@ -373,6 +379,11 @@ pub struct LoginRequest {
     pub password: String,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ForgotPasswordRequest {
+    pub email: String,
+}
+
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 pub struct AuthSession {
     pub user: User,
@@ -394,6 +405,19 @@ pub struct AdminUpdateUserRequest {
     pub roles: Option<Vec<Role>>,
     #[serde(default)]
     pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct SendMailRequest {
+    pub to: String,
+    pub subject: String,
+    pub text: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SendMailResponse {
+    pub provider: String,
+    pub message_ids: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -767,9 +791,7 @@ pub fn resolve_registration_role(
     graduation_date: Option<&str>,
 ) -> Result<(Role, Option<String>), ModelError> {
     if academic_status == Some(Role::Admin) {
-        return Err(ModelError::Forbidden(
-            "admin accounts cannot self-register",
-        ));
+        return Err(ModelError::Forbidden("admin accounts cannot self-register"));
     }
     if academic_status == Some(Role::Unverified) {
         return Err(ModelError::Invalid(
@@ -835,10 +857,7 @@ mod tests {
         assert!(validate_degree("Web Development").is_ok());
         assert!(validate_title("Reunion").is_ok());
         assert!(validate_body("Save the date").is_ok());
-        assert!(matches!(
-            validate_degree(" "),
-            Err(ModelError::Invalid(_))
-        ));
+        assert!(matches!(validate_degree(" "), Err(ModelError::Invalid(_))));
         assert!(matches!(validate_title(""), Err(ModelError::Invalid(_))));
         assert!(matches!(validate_body("  "), Err(ModelError::Invalid(_))));
     }

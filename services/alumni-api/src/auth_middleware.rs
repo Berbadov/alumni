@@ -28,9 +28,11 @@ impl FromRequest for AuthenticatedUser {
 
     fn from_request(req: &HttpRequest, _: &mut Payload) -> Self::Future {
         let user = req.extensions().get::<Self>().cloned();
-        ready(user.ok_or_else(|| {
-            ApiError::from(ModelError::Unauthenticated("authentication required"))
-        }))
+        ready(
+            user.ok_or_else(|| {
+                ApiError::from(ModelError::Unauthenticated("authentication required"))
+            }),
+        )
     }
 }
 
@@ -180,23 +182,28 @@ mod tests {
         let app = test::init_service(
             App::new()
                 .wrap(AuthMiddleware)
-                .service(web::resource("/api/health").route(web::get().to(|| async {
-                    HttpResponse::Ok().finish()
-                })))
-                .service(web::resource("/api/v1/alumni").route(web::get().to(|| async {
-                    HttpResponse::Ok().finish()
-                })))
+                .service(
+                    web::resource("/api/health")
+                        .route(web::get().to(|| async { HttpResponse::Ok().finish() })),
+                )
+                .service(
+                    web::resource("/api/v1/alumni")
+                        .route(web::get().to(|| async { HttpResponse::Ok().finish() })),
+                )
                 .default_service(web::route().to(not_found)),
         )
         .await;
 
-        let health = test::call_service(&app, TestRequest::get().uri("/api/health").to_request()).await;
+        let health =
+            test::call_service(&app, TestRequest::get().uri("/api/health").to_request()).await;
         assert_eq!(health.status(), StatusCode::OK);
 
-        let alumni = test::call_service(&app, TestRequest::get().uri("/api/v1/alumni").to_request()).await;
+        let alumni =
+            test::call_service(&app, TestRequest::get().uri("/api/v1/alumni").to_request()).await;
         assert_eq!(alumni.status(), StatusCode::UNAUTHORIZED);
 
-        let unknown = test::call_service(&app, TestRequest::get().uri("/api/nope").to_request()).await;
+        let unknown =
+            test::call_service(&app, TestRequest::get().uri("/api/nope").to_request()).await;
         assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
     }
 }

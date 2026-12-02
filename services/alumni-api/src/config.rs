@@ -22,6 +22,10 @@ pub struct Config {
     pub require_sms_verification: bool,
     pub bootstrap_admin_email: Option<String>,
     pub bootstrap_admin_password: Option<String>,
+    pub mailtrap_api_key: Option<String>,
+    pub mailtrap_from_email: Option<String>,
+    pub mailtrap_from_name: String,
+    pub mailtrap_sandbox_id: Option<String>,
 }
 
 fn optional_non_empty(key: &str) -> Option<String> {
@@ -37,14 +41,20 @@ impl Config {
             mongo_uri: env::var("MONGO_URI")
                 .unwrap_or_else(|_| "mongodb://mongo:27017".to_string()),
             mongo_db: env::var("MONGO_DB").unwrap_or_else(|_| "alumni".to_string()),
-            bind_addr: env::var("BIND_ADDR")
-                .unwrap_or_else(|_| "0.0.0.0:8080".to_string()),
-            error_log: env::var("ERROR_LOG")
-                .unwrap_or_else(|_| DEFAULT_ERROR_LOG.to_string()),
+            bind_addr: env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".to_string()),
+            error_log: env::var("ERROR_LOG").unwrap_or_else(|_| DEFAULT_ERROR_LOG.to_string()),
             require_email_verification: env_flag("REQUIRE_EMAIL_VERIFICATION", false),
             require_sms_verification: env_flag("REQUIRE_SMS_VERIFICATION", false),
             bootstrap_admin_email: optional_non_empty("BOOTSTRAP_ADMIN_EMAIL"),
             bootstrap_admin_password: optional_non_empty("BOOTSTRAP_ADMIN_PASSWORD"),
+            mailtrap_api_key: optional_non_empty("MAILTRAP_API_KEY"),
+            mailtrap_from_email: optional_non_empty("MAILTRAP_FROM_EMAIL"),
+            mailtrap_from_name: env::var("MAILTRAP_FROM_NAME")
+                .ok()
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "Alumni Office".to_owned()),
+            mailtrap_sandbox_id: optional_non_empty("MAILTRAP_SANDBOX_ID"),
         }
     }
 }

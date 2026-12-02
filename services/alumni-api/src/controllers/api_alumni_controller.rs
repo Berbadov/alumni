@@ -123,9 +123,7 @@ pub async fn update(
     let id = path.into_inner();
     let existing = state.alumni.get(id).await?;
     actor.can_update_alumni(existing.user_id)?;
-    Ok(web::Json(
-        state.alumni.update(id, body.into_inner()).await?,
-    ))
+    Ok(web::Json(state.alumni.update(id, body.into_inner()).await?))
 }
 
 /// Deletes an alumni record by id (400 if announcements reference it).

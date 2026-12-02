@@ -176,6 +176,17 @@ impl UserStore {
             .ok_or(ModelError::NotFound)
     }
 
+    /// Loads one user record by email, or `None` when the address is unknown.
+    pub async fn find_by_email(&self, email: &str) -> Result<Option<User>, ModelError> {
+        let cleaned = clean_email(email);
+        self.users
+            .find_one(doc! { "email": cleaned })
+            .await
+            .map_err(ModelError::internal)?
+            .map(|doc| User::from_doc(&doc))
+            .transpose()
+    }
+
     /// Lists all users, ordered by `_id`.
     pub async fn list(&self) -> Result<Vec<User>, ModelError> {
         let mut cursor = self
@@ -449,8 +460,7 @@ impl UserStore {
 
         if let Some(raw_date) = &input.graduation_date {
             if raw_date.trim().is_empty() {
-                if existing.has_role(Role::Alumni)
-                    || existing.requested_role == Some(Role::Alumni)
+                if existing.has_role(Role::Alumni) || existing.requested_role == Some(Role::Alumni)
                 {
                     return Err(ModelError::Invalid(
                         "graduation_date is required for alumni",
