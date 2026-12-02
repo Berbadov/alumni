@@ -36,18 +36,18 @@ impl MailService {
     }
 
     /// Selects the provider from the environment. Provider A is Mailtrap.
-    /// Without `MAILTRAP_API_KEY` and `MAILTRAP_FROM_EMAIL` the service
-    /// answers `NotConfigured` on every send.
+    /// Without `MAILTRAP_API_KEY` the service answers `NotConfigured` on
+    /// every send.
     #[must_use]
     pub fn from_config(cfg: &Config) -> Self {
-        match (&cfg.mailtrap_api_key, &cfg.mailtrap_from_email) {
-            (Some(api_key), Some(from_email)) => Self::new(Arc::new(MailtrapProvider::new(
+        match &cfg.mailtrap_api_key {
+            Some(api_key) => Self::new(Arc::new(MailtrapProvider::new(
                 api_key,
-                from_email,
+                &cfg.mailtrap_from_email,
                 &cfg.mailtrap_from_name,
                 cfg.mailtrap_sandbox_id.as_deref(),
             ))),
-            _ => Self::new(Arc::new(UnconfiguredProvider)),
+            None => Self::new(Arc::new(UnconfiguredProvider)),
         }
     }
 
@@ -128,7 +128,7 @@ mod tests {
             bootstrap_admin_email: None,
             bootstrap_admin_password: None,
             mailtrap_api_key: key.map(str::to_owned),
-            mailtrap_from_email: from.map(str::to_owned),
+            mailtrap_from_email: from.unwrap_or("no-reply@demomailtrap.co").to_owned(),
             mailtrap_from_name: "Alumni Office".to_owned(),
             mailtrap_sandbox_id: None,
         }

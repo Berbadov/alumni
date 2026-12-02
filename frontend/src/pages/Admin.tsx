@@ -108,6 +108,8 @@ export function Admin() {
   const [mailSubject, setMailSubject] = useState('')
   const [mailText, setMailText] = useState('')
   const [mailBusy, setMailBusy] = useState(false)
+  const [mailError, setMailError] = useState<string | null>(null)
+  const [mailNotice, setMailNotice] = useState<string | null>(null)
 
   const isAdmin = Boolean(user?.roles.includes('admin'))
 
@@ -252,15 +254,15 @@ export function Admin() {
   async function handleSendMail(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setMailBusy(true)
-    setError(null)
-    setNotice(null)
+    setMailError(null)
+    setMailNotice(null)
     try {
       const result = await sendAdminMail({
         to: mailTo,
         subject: mailSubject,
         text: mailText,
       })
-      setNotice(
+      setMailNotice(
         `Mail sent via ${result.provider}.${
           result.message_ids.length > 0
             ? ` Message ids: ${result.message_ids.join(', ')}`
@@ -271,7 +273,7 @@ export function Admin() {
       setMailSubject('')
       setMailText('')
     } catch (e: unknown) {
-      setError(message(e))
+      setMailError(message(e))
     } finally {
       setMailBusy(false)
     }
@@ -786,6 +788,27 @@ export function Admin() {
                     placeholder="Your government papers are verified."
                   />
                 </div>
+
+                {mailError ? (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border border-destructive/40 bg-white px-4 py-3"
+                  >
+                    <span className="type-label text-destructive">Error</span>
+                    <span className="type-ui text-destructive">{mailError}</span>
+                  </div>
+                ) : null}
+
+                {mailNotice ? (
+                  <p
+                    role="status"
+                    className="type-ui flex items-start gap-2 text-ink"
+                  >
+                    <span className="live-dot mt-1.5" aria-hidden="true" />
+                    {mailNotice}
+                  </p>
+                ) : null}
+
                 <div className="flex flex-wrap items-center gap-3">
                   <Button type="submit" disabled={mailBusy}>
                     {mailBusy ? 'Sending…' : 'Send mail'}
@@ -798,6 +821,8 @@ export function Admin() {
                       setMailTo('')
                       setMailSubject('')
                       setMailText('')
+                      setMailError(null)
+                      setMailNotice(null)
                     }}
                   >
                     Clear

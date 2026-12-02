@@ -17,18 +17,29 @@ Completed work log, newest first.
   only, so it does not reveal account existence). `register` now sends a
   welcome mail. Auth and admin mail failures are logged, never fatal. New
   `ApiError` variants `BadGateway` (502) and `ServiceUnavailable` (503).
-- Config/compose: `MAILTRAP_API_KEY`, `MAILTRAP_FROM_EMAIL`,
-  `MAILTRAP_FROM_NAME` (default `Alumni Office`), `MAILTRAP_SANDBOX_ID`
-  (switches to the sandbox endpoint). Compose passes them to `alumni-api`;
-  `.env.example` documents them; startup logs the provider status.
-- Frontend: "Send mail" card on `/admin` (`src/pages/Admin.tsx`), a
-  "Forgot password?" form on `/login` (`src/pages/Login.tsx`), new
+- Config/compose: `MAILTRAP_API_KEY`, `MAILTRAP_FROM_EMAIL` (default
+  `no-reply@demomailtrap.co`; the demo sender reaches only the account's own
+  address, so real recipients need a verified domain), `MAILTRAP_FROM_NAME`
+  (default `Alumni Office`), `MAILTRAP_SANDBOX_ID` (switches to the sandbox
+  endpoint). Compose passes them to `alumni-api`; `.env.example` documents
+  them; startup logs the provider status.
+- Frontend: "Send mail" card on `/admin` (`src/pages/Admin.tsx`) with inline
+  error/status lines next to the form (the page-top banner was out of view),
+  a "Forgot password?" form on `/login` (`src/pages/Login.tsx`), new
   `src/components/ui/textarea.tsx`, API functions `sendAdminMail` and
   `requestPasswordReset`, and the matching types.
+- Docker: `services/alumni-api/Dockerfile` uses `rust:1.98-slim` with BuildKit
+  cache mounts for the cargo registry and `target/`, so dependency compiles
+  survive between builds (rebuild dropped from ~15 min to ~40 s warm). `curl`
+  stays installed for the `utoipa-swagger-ui` download, and
+  `touch src/main.rs` still forces the real crate to rebuild after the dummy
+  dependency pre-build.
 - Verified: `cargo fmt --check` clean, `cargo clippy --all-targets` clean,
-  `cargo test` 59 passed (MongoDB on localhost:27017), `npm run build` passes.
-  Live Mailtrap send not exercised (needs a verified sender domain);
-  `MAILTRAP_SANDBOX_ID` switches the endpoint for tests.
+  `cargo test` 59 passed (MongoDB on localhost:27017), `npm run build` passes,
+  `docker compose build` passes for both images, and the running stack serves
+  `/` 200 and `/api/health` 200 through port 80 with startup log
+  `mail provider: mailtrap`. Live Mailtrap send not exercised; the demo
+  sender only reaches the account's own address.
 
 ## 2026-11-25 — User-specific pages and own-profile editing
 - `alumni-api`: added `UpdateOwnProfileRequest` (`models.rs`),

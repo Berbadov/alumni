@@ -225,7 +225,7 @@ async fn main() -> std::io::Result<()> {
         if mail.is_configured() {
             "mailtrap"
         } else {
-            "not configured (set MAILTRAP_API_KEY and MAILTRAP_FROM_EMAIL)"
+            "not configured (set MAILTRAP_API_KEY)"
         }
     );
 

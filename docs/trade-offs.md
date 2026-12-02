@@ -2,6 +2,14 @@
 
 Decisions and compromises, with rationale.
 
+## Mail: demo sender default instead of a hard requirement
+`MAILTRAP_FROM_EMAIL` defaults to `no-reply@demomailtrap.co`, so an API key
+alone configures the provider. Mailtrap limits that demo domain to the
+account's own registered address; real recipients need a verified domain and
+a matching `MAILTRAP_FROM_EMAIL`. Cost: the first send to a foreign address
+fails until the domain is verified, but the failure is Mailtrap's exact error
+shown inline, not an opaque 503.
+
 ## Auth mail: best-effort sends, no token-based reset
 Registration sends a welcome mail and `POST /api/v1/auth/forgot-password`
 sends a reset notice, both through `MailService`. Mail failures are logged and

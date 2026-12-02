@@ -23,7 +23,7 @@ pub struct Config {
     pub bootstrap_admin_email: Option<String>,
     pub bootstrap_admin_password: Option<String>,
     pub mailtrap_api_key: Option<String>,
-    pub mailtrap_from_email: Option<String>,
+    pub mailtrap_from_email: String,
     pub mailtrap_from_name: String,
     pub mailtrap_sandbox_id: Option<String>,
 }
@@ -48,7 +48,8 @@ impl Config {
             bootstrap_admin_email: optional_non_empty("BOOTSTRAP_ADMIN_EMAIL"),
             bootstrap_admin_password: optional_non_empty("BOOTSTRAP_ADMIN_PASSWORD"),
             mailtrap_api_key: optional_non_empty("MAILTRAP_API_KEY"),
-            mailtrap_from_email: optional_non_empty("MAILTRAP_FROM_EMAIL"),
+            mailtrap_from_email: optional_non_empty("MAILTRAP_FROM_EMAIL")
+                .unwrap_or_else(|| "no-reply@demomailtrap.co".to_owned()),
             mailtrap_from_name: env::var("MAILTRAP_FROM_NAME")
                 .ok()
                 .map(|value| value.trim().to_owned())

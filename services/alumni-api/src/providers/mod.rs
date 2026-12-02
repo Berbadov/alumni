@@ -54,8 +54,7 @@ impl EmailProvider for UnconfiguredProvider {
     fn send(&self, _message: EmailMessage) -> BoxFuture<'_, Result<EmailReceipt, EmailError>> {
         Box::pin(async {
             Err(EmailError::NotConfigured(
-                "mail provider is not configured: set MAILTRAP_API_KEY and MAILTRAP_FROM_EMAIL"
-                    .to_owned(),
+                "mail provider is not configured: set MAILTRAP_API_KEY".to_owned(),
             ))
         })
     }
