@@ -140,6 +140,59 @@ Docker Compose starts all layers. It is the shared wiring and is not part of one
 - `cargo test` needs MongoDB on `localhost:27017` (or sets `MONGO_URI`).
 - `docs/ddd.md` defines the target database design. The code follows it.
 
+## Email sending layers
+
+The email subsystem has three layers: Controller, Service, and Provider.
+The Service and the Provider layers are not in the code yet. This section
+describes the target design.
+
+```mermaid
+flowchart LR
+    C["Controller"] --> S["Service"]
+    S --> PA["Provider A: Mailtrap"]
+    S --> PB["Provider B: reserved"]
+    PA --> MT["Mailtrap email API"]
+```
+
+| Layer | Job | Where it will live |
+| --- | --- | --- |
+| Controller | Decides when the app sends mail. Calls the Service. | `services/alumni-api/src/controllers/` |
+| Service | Holds the message rules. Builds the message. Selects the provider. | `services/alumni-api/src/services/` (planned) |
+| Provider | Sends the message through one external email API. | `services/alumni-api/src/providers/` (planned) |
+
+The Service sees Provider A and Provider B through one provider interface. Each
+provider implements this interface. The first caller is the registration
+controller. It sends the email verification message.
+
+### Rules
+
+- A Controller must not call a provider. It calls the Service.
+- The Service must not know the request format of a provider.
+- A provider must not read the database. The Service gives it a complete message.
+
+### Provider A: Mailtrap
+
+Mailtrap is Provider A. Documentation: <https://docs.mailtrap.io/api-docs>
+
+| Item | Value |
+| --- | --- |
+| Send endpoint (live) | `POST https://send.api.mailtrap.io/api/send` |
+| Send endpoint (bulk) | `POST https://bulk.api.mailtrap.io/api/send` |
+| Auth header | `Authorization: Bearer <token>` |
+| API key | System environment variable `MAILTRAP_API_KEY` |
+
+Set the API key:
+
+1. Create an API token at <https://mailtrap.io/settings/api-tokens>.
+2. Set the system environment variable `MAILTRAP_API_KEY` to the token value.
+3. Pass the variable to the `alumni-api` container through the `environment`
+   list in `docker-compose.yml`. This Compose entry lands with the provider code.
+
+Test in the Mailtrap sandbox before you use the live endpoint. See the Mailtrap
+documentation.
+
+Provider B is not selected yet. It will implement the same provider interface.
+
 ## Run
 
 All services run in Docker. You do not need a host toolchain.
@@ -159,6 +212,7 @@ Copy `.env.example` to `.env` before you start Compose if you want an initial ad
 
 - `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`: create or promote an initial `admin` user at API startup.
 - `REQUIRE_EMAIL_VERIFICATION` and `REQUIRE_SMS_VERIFICATION`: keep `false` until email and SMS providers are wired.
+- `MAILTRAP_API_KEY`: the Mailtrap API key for email Provider A. Set it in the system environment. See "Email sending layers".
 
 ## Routes
 
